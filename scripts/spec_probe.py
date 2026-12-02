@@ -487,8 +487,16 @@ def scan_portfolio(path: Path, dist: str) -> dict[str, str]:
         if not isinstance(entry, dict):
             continue
         names = {
-            str(entry.get(key, "")).strip()
-            for key in ("name", "repo", "pypi_package", "package")
+            str(entry.get(key) or "").strip()
+            for key in (
+                "id",
+                "repository",
+                "pypi_dist",
+                "name",
+                "repo",
+                "pypi_package",
+                "package",
+            )
         }
         names |= {n.rsplit("/", 1)[-1] for n in names if n}
         if dist and (dist in names or dist.replace("_", "-") in names):
@@ -848,9 +856,13 @@ def probe_wire(
     if disc.rpc_ok and isinstance(disc.payload, dict):
         result = disc.payload.get("result")
         if isinstance(result, dict):
-            versions = result.get("supportedProtocolVersions") or result.get(
-                "protocolVersions"
-            )
+            # The official Discovery field takes precedence, including an
+            # explicitly empty list. Keep old aliases for older probe inputs.
+            versions = result.get("supportedVersions")
+            if "supportedVersions" not in result:
+                versions = result.get("supportedProtocolVersions") or result.get(
+                    "protocolVersions"
+                )
             if isinstance(versions, list) and versions:
                 out.advertised = [str(v) for v in versions]
                 # What the server SAYS it speaks, which is a stronger statement
