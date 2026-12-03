@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — spec probe reads Discovery and the real inventory schema
+
+* Read the official `server/discover` field `supportedVersions` before legacy
+  aliases, preserving an explicitly empty list instead of substituting an alias.
+* Match portfolio entries by `id`, `repository` and `pypi_dist` as well as the
+  older field names, ignoring null identifiers. A matched entry without `mcp_spec_version` remains
+  `SPEC_UNDECLARED`; an absent entry remains `UNVERIFIED`.
+* Add regression coverage using the actual Zurich Discovery response captured
+  on 2026-12-01, official-field precedence and the real inventory identifiers.
+
 ### Changed — pr_health waits out a short GitHub 503 burst
 
 Run 43246726740 (2026-11-12) went red with 0 findings in 36 open pull requests:

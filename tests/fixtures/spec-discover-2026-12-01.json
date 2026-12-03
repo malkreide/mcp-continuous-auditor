@@ -1,0 +1,34 @@
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "result": {
+    "cacheScope": "public",
+    "capabilities": {
+      "prompts": {
+        "listChanged": true
+      },
+      "resources": {
+        "listChanged": true,
+        "subscribe": true
+      },
+      "tools": {
+        "listChanged": true
+      }
+    },
+    "instructions": "Offene Daten der Stadt Zürich aus öffentlichen APIs, ohne API-Schlüssel.\n\nEinstieg in tabellarische Daten ist immer dreistufig: `zurich_search_datasets`\nfindet den Datensatz, `zurich_get_dataset` liefert dessen Resource-UUIDs, und\nerst mit einer solchen UUID arbeiten `zurich_datastore_query` und\n`zurich_datastore_sql` (nur SELECT). Eine UUID zu raten führt zu nichts.\n\nDie Echtzeit-Tools (Parkhäuser, Wetter, Luftqualität, Seewasser, Fussgänger,\nVBZ) liefern Messwerte mit Zeitstempel. Sie sind eine Momentaufnahme — den\nZeitstempel mitzitieren und die Werte nicht über die Anfrage hinaus als\naktuell behandeln.\n\nAlle Tools heissen `zurich_*`. Die drei präfixlosen Namen\n(`search_stadtratsbeschluesse`, `get_beschluesse_by_departement`,\n`get_stadtratsbeschluss_detail`) sind veraltete Aliase für die\n`zurich_strb_*`-Tools und existieren nur für bestehende Konfigurationen.\n",
+    "resultType": "complete",
+    "supportedVersions": [
+      "2026-07-28"
+    ],
+    "ttlMs": 300000,
+    "_meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "zurich_opendata_mcp",
+        "title": "Stadt Zürich Open Data",
+        "version": "0.8.0",
+        "description": "Offene Daten der Stadt Zürich: Datenkatalog, Geodaten, Gemeinderat, Stadtratsbeschlüsse, Tourismus und Echtzeitmessungen.",
+        "websiteUrl": "https://github.com/malkreide/zurich-opendata-mcp"
+      }
+    }
+  }
+}

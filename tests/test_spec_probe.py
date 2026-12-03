@@ -240,6 +240,43 @@ class PortfolioTest(unittest.TestCase):
         path = self._write({"servers": [{"name": "x-mcp", "migration_wave": "frozen"}]})
         self.assertEqual(sp.scan_portfolio(path, "x-mcp")["status"], sp.SPEC_UNDECLARED)
 
+    def test_real_inventory_identifiers_find_the_tracked_version(self) -> None:
+        for key, value in (
+            ("id", "zurich-opendata-mcp"),
+            ("repository", "https://github.com/malkreide/zurich-opendata-mcp"),
+            ("pypi_dist", "zurich-opendata-mcp"),
+        ):
+            with self.subTest(identifier=key):
+                path = self._write(
+                    {"servers": [{key: value, "mcp_spec_version": "2026-07-28"}]}
+                )
+                got = sp.scan_portfolio(path, "zurich-opendata-mcp")
+                self.assertEqual(got["status"], "ok")
+                self.assertEqual(got["version"], "2026-07-28")
+
+    def test_real_inventory_entry_without_version_is_not_called_absent(self) -> None:
+        path = self._write(
+            {
+                "servers": [
+                    {
+                        "id": "zurich-opendata-mcp",
+                        "repository": "https://github.com/malkreide/zurich-opendata-mcp",
+                        "pypi_dist": "zurich-opendata-mcp",
+                    }
+                ]
+            }
+        )
+        got = sp.scan_portfolio(path, "zurich-opendata-mcp")
+        self.assertEqual(got["status"], sp.SPEC_UNDECLARED)
+        self.assertIn("mcp_spec_version", got["detail"])
+        self.assertNotIn("no entry", got["detail"])
+
+    def test_null_inventory_identifiers_do_not_match_a_distribution_named_none(
+        self,
+    ) -> None:
+        path = self._write({"servers": [{"id": "patent-mcp", "pypi_dist": None}]})
+        self.assertEqual(sp.scan_portfolio(path, "None")["status"], sp.UNVERIFIED)
+
 
 # ---------------------------------------------------------------------------
 # source 4 — the wire
@@ -415,6 +452,64 @@ class WireTest(unittest.TestCase):
             ]
         )
         self.assertEqual(result.result_type, "complete")
+
+    def test_captured_real_discovery_reports_the_official_supported_versions(
+        self,
+    ) -> None:
+        payload = json.loads(
+            (REPO / "tests/fixtures/spec-discover-2026-12-01.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        result = self._wire(
+            [
+                _rpc_ok({"tools": []}),
+                _reply(400),
+                _rpc_err(-32602, 400),
+                _reply(404),
+                _reply(200, payload),
+            ]
+        )
+        self.assertEqual(result.advertised, ["2026-07-28"])
+        self.assertEqual(result.negotiated, "2026-07-28")
+
+    def test_official_discovery_field_takes_precedence_over_legacy_aliases(
+        self,
+    ) -> None:
+        result = self._wire(
+            [
+                _rpc_ok({"tools": []}),
+                _reply(400),
+                _rpc_err(-32601),
+                _reply(404),
+                _rpc_ok(
+                    {
+                        "supportedVersions": ["2026-07-28"],
+                        "supportedProtocolVersions": ["2025-06-18"],
+                    }
+                ),
+            ]
+        )
+        self.assertEqual(result.advertised, ["2026-07-28"])
+        self.assertEqual(result.negotiated, "2026-07-28")
+
+    def test_empty_official_versions_do_not_fall_back_to_an_alias(self) -> None:
+        result = self._wire(
+            [
+                _rpc_ok({"tools": []}),
+                _reply(400),
+                _rpc_err(-32601),
+                _reply(404),
+                _rpc_ok(
+                    {
+                        "supportedVersions": [],
+                        "supportedProtocolVersions": ["2025-06-18"],
+                    }
+                ),
+            ]
+        )
+        self.assertEqual(result.advertised, [])
+        self.assertEqual(result.negotiated, "")
 
     def test_a_server_that_rejects_the_new_headers_is_reported_too(self) -> None:
         result = self._wire(

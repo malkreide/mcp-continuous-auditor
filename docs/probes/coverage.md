@@ -1,7 +1,8 @@
 # What has actually been measured — and against what
 
-> The auditor is not deployed. Nothing here has ever spoken to a live MCP **server**
-> — though as of 2026-08-07 two probes have spoken to a live **data source**, and
+> The auditor is not deployed. On 2026-12-02 the corrected spec probe reached a
+> real, separately running **local** Zurich MCP HTTP server; an external MCP
+> deployment remains unmeasured. As of 2026-08-07 two probes had spoken to a live **data source**, and
 > `live_schedule_probe` has now been read three times against the same five
 > repositories: before a remediation, after it, and against the scheduled runs
 > it prescribed (2026-08-10).
@@ -15,8 +16,9 @@ overall verdict when a sweep did not cover what it claimed to cover, because
 and are not the same statement.
 
 That rule has never been applied one level up, to the auditor. It is applied here.
-A green test suite is a green **fixture**; it is not evidence that a probe has
-ever met a server it did not itself start.
+A green test suite is a green **fixture**; it is not evidence of an external
+deployment. A separately started local process is an integration measurement,
+not evidence that a service is deployed or continuously operated.
 
 ## The blocker
 
@@ -39,8 +41,8 @@ live server.
 
 ## The coverage table
 
-What each probe has been exercised against. The rightmost column is the one this
-page exists for, and it is empty on purpose.
+What each probe has been exercised against. The rightmost column distinguishes
+the bounded local spec run from still-unmeasured external MCP deployments.
 
 | Probe | Unit fixtures | A real repository | A package index | A **live server, over the wire** |
 |---|---|---|---|---|
@@ -56,20 +58,47 @@ page exists for, and it is empty on purpose.
 | schema-field | ✅ | ✅ `zh-education-mcp`, 6/6 datasets, twice (2026-08-07) | — | ✅ `www.bista.zh.ch`, live — see below |
 | value-domain | ✅ | ✅ `zh-education-mcp`, 6/6 datasets, 122 379 rows (2026-08-07) | — | ✅ `www.bista.zh.ch`, live — see below |
 | pr-health | ✅ | ✅ GitHub API, daily | — | n/a |
-| spec | ✅ | ✅ this repo | — | ❌ **never** |
+| spec | ✅ | ✅ this repo | — | ✅ local HTTP, 2026-12-02, see below; external deployment unmeasured |
 | transport boot | ✅ | ✅ locally launched checkouts | — | ❌ — it starts the server itself |
 | rebind | ✅ | ✅ locally launched checkouts | — | ❌ |
 | live probe / recall canary | ✅ | — | — | ❌ — template only |
 
 `n/a` means the probe reads source or a catalogue and has no wire to speak to.
-`❌` means there is a wire and nobody has ever put a request on it.
+`❌` means the stated wire scope has not been measured.
 
 The last column holds two different wires, and the distinction matters. Most rows
-point at a deployed **MCP server**, and that column is still empty because there
-is no deployment. The `schema-field` and `value-domain` rows point at a **data
+point at a deployed **MCP server**, for which there is no deployment evidence.
+The spec row now records a local integration separately. The `schema-field` and `value-domain` rows point at a **data
 source** — the cantonal endpoint a server reads — and those were reached for real
 on 2026-08-07. A live
 run against `www.bista.zh.ch` says nothing about whether any MCP server boots.
+
+## Local spec integration — Zurich, 2026-12-02
+
+The corrected `spec_probe.py` reached a separate real server process at
+`http://127.0.0.1:27837/mcp` (12:22:44–12:22:50 UTC), then the server was stopped.
+Target commit `a3e3f642bc79323c3f6ebb15e3fb1258bba01833`, package 0.8.0,
+Python 3.14.10 and MCP SDK 2.3.0; dependencies were freshly resolved, not locked.
+
+Five actual HTTP replies were 200/400/400/404/200: `tools/list` returned 26 tools,
+the missing-header control was refused and `server/discover` advertised
+`supportedVersions: ["2026-07-28"]`. The `initialize` variant was refused for
+missing modern metadata, not a conclusive test of a complete legacy handshake.
+
+Artifact, scoped portfolio target and wire now all read `2026-07-28`;
+`unmeasured: []`, `findings: []`, exit 0. The previous run's empty wire version
+and unmatched inventory entry were auditor parsing errors, now covered by
+regression tests. The portfolio target applies to modern HTTP only; historical
+audits and legacy handshakes are not reclassified.
+
+The [bounded local-run record](runs/2026-12-02-zurich-local.md) names the exact
+target, environment, observed replies and verification limits. The unchanged
+raw report and HTTP trace are retained in the user's existing project
+documentation.
+This is a protocol integration result, not a full security/data-quality audit.
+External deployment and continuous operation remain unmeasured; remote
+[Issue #65](https://github.com/malkreide/mcp-continuous-auditor/issues/65) has not
+been changed by this local run.
 
 ## The full run, and what it found: `reference_drift_probe`
 
@@ -535,10 +564,12 @@ only one that is **evidence** rather than a claim — the other three (`code`,
 `artifact`, `portfolio`) are all somebody's assertion about what a server does —
 and it has never been run against a deployment.
 
-Verified so far: both local fixtures (`tests/fixtures/stateless_http_server.py`
-and `boot_http_server.py`), covering the migrated and the legacy shape. That
-proves the probe reads a wire correctly. It proves nothing about
-`zurich-opendata-mcp`.
+Fixture coverage includes `tests/fixtures/stateless_http_server.py` and
+`boot_http_server.py`, covering the migrated and legacy shapes. The separate
+local integration run on 2026-12-02 also measured the actual
+`zurich-opendata-mcp` checkout and found artifact, scoped portfolio target and
+wire in agreement. It remains evidence for that local process and environment,
+not an external deployment.
 
 To close it, against a deployed target:
 
@@ -547,15 +578,18 @@ python scripts/spec_probe.py \
   --url https://<domain>/mcp \
   --target ../zurich-opendata-mcp \
   --installed \
+  --portfolio ../swiss-public-data-mcp/portfolio.json \
   --now <YYYY-MM-DD> \
   --format json --report spec-report.json
 ```
 
 Read the result against [`spec.md`](spec.md): exit `2` with `LEGACY_TRANSPORT` is
-the expected outcome for a `/sse` deployment; exit `0` means the server is ahead
-of `portfolio.json` and the tracker is what needs updating; a `UNVERIFIED wire:`
-line means the endpoint was never reached and **nothing was measured** — fix the
-URL and re-run rather than recording it as a result.
+the expected outcome for a `/sse` deployment. Exit `0` means no finding was
+reported, not that the portfolio is stale: inspect each measured source and
+`unmeasured` before concluding agreement. The local run above exits `0` with
+all three versions equal. A `UNVERIFIED wire:` line means the endpoint was never
+reached and **the wire was not measured** — fix the URL and re-run rather than
+recording it as a server result.
 
 ## The coverage layer itself has never seen the real manifest
 
