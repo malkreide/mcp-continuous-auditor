@@ -101,6 +101,11 @@ foreground restart; it does not prove boot/autostart or hardening on your host.
 ## Scheduling remains disabled until acceptance
 
 Both committed job specs and the installer now default to **disabled**. Creation
+also explicitly disables automatic memory dreaming and agent heartbeats in the
+Gateway config. OpenClaw 2026.12.1 otherwise creates its own enabled daily memory
+promotion job at startup; disabling only our two job specs would miss it. The
+real smoke rejects any unexpected job before installing the disabled audit job.
+Creation
 returns the job ID. Duplicate names refuse; `OPENCLAW_CRON_REPLACE=1` edits exactly
 one matching ID in place and leaves it disabled. There is no delete-then-create
 window. Do not use the job name as a run ID. After the approved pilot/operations

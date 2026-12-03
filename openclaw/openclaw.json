@@ -17,8 +17,14 @@
   "session": {
     "dmScope": "per-channel-peer"
   },
+  "plugins": {
+    "entries": {
+      "memory-core": { "config": { "dreaming": { "enabled": false } } }
+    }
+  },
   "agents": {
     "defaults": {
+      "heartbeat": { "every": "0m" },
       "workspace": "${OPENCLAW_AUDITOR_WORKSPACE}",
       "sandbox": {
         "mode": "all",
