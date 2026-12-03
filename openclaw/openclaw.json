@@ -1,4 +1,9 @@
 {
+  "gateway": {
+    "mode": "local",
+    "bind": "loopback",
+    "auth": { "mode": "token", "token": "${OPENCLAW_GATEWAY_TOKEN}" }
+  },
   "channels": {
     "telegram": {
       "enabled": true,
@@ -12,10 +17,20 @@
   "session": {
     "dmScope": "per-channel-peer"
   },
+  "plugins": {
+    "entries": {
+      "memory-core": { "config": { "dreaming": { "enabled": false } } }
+    }
+  },
   "agents": {
     "defaults": {
-      "workspace": "openclaw/workspace",
-      "sandbox": { "mode": "all", "scope": "agent" }
+      "workspace": "${OPENCLAW_AUDITOR_WORKSPACE}",
+      "sandbox": {
+        "mode": "all",
+        "scope": "agent",
+        "workspaceAccess": "rw",
+        "docker": { "network": "none", "readOnlyRoot": true, "capDrop": ["ALL"] }
+      }
     }
   }
 }

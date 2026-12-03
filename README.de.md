@@ -3,7 +3,7 @@
 ![Version](https://img.shields.io/badge/version-0.3.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Python](https://img.shields.io/badge/python-3.11+-blue)
-![Node](https://img.shields.io/badge/node-20+-green)
+![Node](https://img.shields.io/badge/node-24.22.1-green)
 
 > Ein persistenter Multi-Agenten-Auditor, der MCP-Server kontinuierlich testet und härtet — mit promptfoo + CI als deterministische Wahrheitsinstanz, nie mit der Meinung eines LLM.
 
@@ -69,7 +69,7 @@ Dieses Projekt betreibt einen kontinuierlichen Auditor für [MCP](https://modelc
 
 ## Voraussetzungen
 
-- Node.js 24, mindestens 24.16 (OpenClaw verlangt es; promptfoo läuft darauf)
+- Node.js 24.22.1 und OpenClaw 2026.12.1 ([fester Betriebsvertrag](docs/deployment/openclaw-compatibility.md))
 - Python 3.11+ und [uv](https://github.com/astral-sh/uv)
 - Docker (Agenten-Sandbox)
 - Telegram-Bot-Token (via [@BotFather](https://t.me/BotFather)) und deine numerische Telegram-User-ID
@@ -82,14 +82,17 @@ Dieses Projekt betreibt einen kontinuierlichen Auditor für [MCP](https://modelc
 git clone https://github.com/malkreide/mcp-continuous-auditor.git
 cd mcp-continuous-auditor
 cp .env.example .env        # Tokens eintragen
-npm i -g openclaw promptfoo # oder npx verwenden
+npm i -g openclaw@2026.12.1
+(cd promptfoo && npm ci)
 ```
 
 ## Verwendung / Schnellstart
 
 ```bash
-# 1. Gateway starten (liest openclaw/openclaw.json)
-openclaw start --config openclaw/openclaw.json
+# 1. Geschützte Konfigurations-/State-/Workspace-Umgebung gemäss
+# docs/deployment/openclaw-compatibility.md setzen; vor dem Start validieren:
+openclaw config validate --json
+openclaw gateway run
 
 # 2. Auf Telegram dem Bot schreiben:
 #    audit
@@ -97,9 +100,9 @@ openclaw start --config openclaw/openclaw.json
 
 # 3. Deterministische Verifikation lokal ausführen
 #    key-loses Profil (kein Modell-Key nötig):
-promptfoo eval -c promptfoo/promptfooconfig.determ.yaml
+./promptfoo/node_modules/.bin/promptfoo eval -c promptfoo/promptfooconfig.determ.yaml
 #    volles graded-Profil (llm-rubric + Red-Team; braucht Grader-Key):
-promptfoo eval -c promptfoo/promptfooconfig.yaml
+./promptfoo/node_modules/.bin/promptfoo eval -c promptfoo/promptfooconfig.yaml
 ```
 
 > promptfoo ist an der Credential-Grenze in zwei Profile geteilt — ein key-loses

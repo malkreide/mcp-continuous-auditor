@@ -1,0 +1,41 @@
+# OpenClaw 2026.12.1 / Node 24.22.1; paths are a deployment contract.
+# Do not install a second `openclaw gateway install` service alongside this unit.
+[Unit]
+Description=OpenClaw gateway (MCP Continuous Auditor)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=mcp-auditor
+Group=mcp-auditor
+SupplementaryGroups=docker
+WorkingDirectory=/var/lib/mcp-auditor/workspace
+EnvironmentFile=/etc/mcp-auditor/openclaw.env
+Environment=HOME=/var/lib/mcp-auditor
+Environment=OPENCLAW_STATE_DIR=/var/lib/mcp-auditor/state
+Environment=OPENCLAW_CONFIG_PATH=/etc/mcp-auditor/openclaw.json
+Environment=OPENCLAW_CONFIG_READONLY=1
+Environment=OPENCLAW_AUDITOR_WORKSPACE=/var/lib/mcp-auditor/workspace
+Environment=PATH=/opt/mcp-auditor/runtime/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/mcp-auditor/runtime/bin/openclaw gateway run
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=5
+TimeoutStopSec=90
+UMask=0077
+# OpenClaw's agent-exec cgroup supervision requires systemd 254+.
+Delegate=yes
+DelegateSubgroup=gateway
+MemoryAccounting=yes
+StateDirectory=mcp-auditor
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/mcp-auditor
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -3,7 +3,7 @@
 ![Version](https://img.shields.io/badge/version-0.3.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Python](https://img.shields.io/badge/python-3.11+-blue)
-![Node](https://img.shields.io/badge/node-20+-green)
+![Node](https://img.shields.io/badge/node-24.22.1-green)
 
 > A persistent, multi-agent auditor that continuously tests and hardens MCP servers — with promptfoo + CI as the deterministic source of truth, never an LLM's opinion.
 
@@ -69,7 +69,7 @@ This project runs a continuous auditor for [MCP](https://modelcontextprotocol.io
 
 ## Prerequisites
 
-- Node.js 24, at least 24.16 (OpenClaw requires it; promptfoo runs on it)
+- Node.js 24.22.1 and OpenClaw 2026.12.1 ([fixed deployment contract](docs/deployment/openclaw-compatibility.md))
 - Python 3.11+ and [uv](https://github.com/astral-sh/uv)
 - Docker (agent sandbox)
 - A Telegram bot token (via [@BotFather](https://t.me/BotFather)) and your numeric Telegram user ID
@@ -82,14 +82,17 @@ This project runs a continuous auditor for [MCP](https://modelcontextprotocol.io
 git clone https://github.com/malkreide/mcp-continuous-auditor.git
 cd mcp-continuous-auditor
 cp .env.example .env        # fill in tokens
-npm i -g openclaw promptfoo # or use npx
+npm i -g openclaw@2026.12.1
+(cd promptfoo && npm ci)
 ```
 
 ## Usage / Quickstart
 
 ```bash
-# 1. Start the gateway (reads openclaw/openclaw.json)
-openclaw start --config openclaw/openclaw.json
+# 1. Set protected config/state/workspace environment as documented in
+# docs/deployment/openclaw-compatibility.md; validate before starting:
+openclaw config validate --json
+openclaw gateway run
 
 # 2. On Telegram, message your bot:
 #    audit
@@ -97,9 +100,9 @@ openclaw start --config openclaw/openclaw.json
 
 # 3. Run the deterministic verification locally
 #    key-less profile (no model key needed):
-promptfoo eval -c promptfoo/promptfooconfig.determ.yaml
+./promptfoo/node_modules/.bin/promptfoo eval -c promptfoo/promptfooconfig.determ.yaml
 #    full graded profile (llm-rubric + red-team; needs a grader key):
-promptfoo eval -c promptfoo/promptfooconfig.yaml
+./promptfoo/node_modules/.bin/promptfoo eval -c promptfoo/promptfooconfig.yaml
 ```
 
 > promptfoo is split into two profiles at the credential boundary — a key-less

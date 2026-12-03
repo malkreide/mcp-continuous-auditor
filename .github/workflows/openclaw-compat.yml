@@ -1,0 +1,45 @@
+name: OpenClaw compatibility
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  pinned-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read compatibility pins
+        id: pins
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          for key, value in json.load(open("openclaw/runtime-versions.json")).items():
+              print(f"{key}={value}")
+          PY
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ steps.pins.outputs.node }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ steps.pins.outputs.python }}
+      - name: Install the fixed OpenClaw package
+        run: npm install --global "openclaw@${{ steps.pins.outputs.openclaw }}"
+      - name: Installer regressions
+        env:
+          PYTHONUTF8: "1"
+        run: python -m unittest discover -s tests -p test_openclaw_install.py -v
+      - name: Real CLI, isolated Gateway and persisted disabled job
+        run: python scripts/openclaw_compat_smoke.py
+      - name: Check service unit syntax without starting it
+        run: |
+          sudo useradd --system --home-dir /var/lib/mcp-auditor mcp-auditor
+          sudo install -d /opt/mcp-auditor/runtime/bin
+          sudo ln -s "$(command -v openclaw)" /opt/mcp-auditor/runtime/bin/openclaw
+          systemd-analyze verify deploy/tier0/openclaw.service

@@ -34,8 +34,10 @@ orchestriert nur und ruft Cloud-APIs auf — eine leichte Last. Kein lokales Mod
 
 ## 1. Betriebssystem
 
-**64-bit Raspberry Pi OS (Bookworm) ist Pflicht** — 32-bit kann Docker und die
-Toolchains nicht sauber betreiben.
+Ein **64-bit Linux mit systemd 254+** ist für die geprüfte Dienstvorlage nötig.
+Bookworm mit systemd 252 erfüllt deren cgroup-Vertrag nicht; vor der Auswahl
+Raspberry-Pi-OS-/Debian-Version und ARM64-Pakete am Gerät prüfen. 32-bit erfüllt
+den Toolchain-Vertrag nicht.
 
 ```bash
 # Architektur prüfen — muss aarch64 liefern:
@@ -49,59 +51,20 @@ sudo apt update && sudo apt full-upgrade -y
 sudo apt install -y git curl ca-certificates
 ```
 
-## 2. Laufzeiten installieren (alle ARM64-nativ)
+## 2. Laufzeiten und feste Versionen
 
-### Node.js 24 (OpenClaw, promptfoo)
+Der verbindliche [Kompatibilitätsvertrag](openclaw-compatibility.md) nennt
+OpenClaw 2026.12.1, Node 24.22.1 sowie feste Python-/uv-/Docker-/promptfoo-Stände.
+Nutze dessen Installations- und Prüfablauf. Die ARM64-Verfügbarkeit, konkreten
+OS-Paketrevisionen, Docker-Image-Digests und Sandbox-Werkzeuge sind am gewählten
+Pi nachzuweisen; die x86-Linux-Prüfung ersetzt diesen Nachweis nicht.
 
-```bash
-curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
-sudo apt install -y nodejs
-node -v             # -> v24.16 oder neuer — OpenClaw verlangt mindestens das
-```
+## 3. OpenClaw + promptfoo installieren
 
-> Hinweis: NodeSource liefert offizielle `arm64`-Pakete.
-
-### Python 3.11+ und uv
-
-```bash
-python3 --version   # Bookworm liefert 3.11 — passt
-curl -LsSf https://astral.sh/uv/install.sh | sh
-uv --version
-```
-
-### Docker (Agenten-Sandbox)
-
-```bash
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker "$USER"     # neu einloggen, damit die Gruppe greift
-docker run --rm hello-world         # Smoke-Test (zieht ein arm64-Image)
-```
-
-## 3. OpenClaw + promptfoo installieren — mit ARM64-Check
-
-Dies ist der **eine Punkt, den du verifizieren musst**: ob OpenClaw saubere
-ARM64-Builds bzw. keine x86-nativen Abhängigkeiten hat.
-
-```bash
-npm i -g openclaw promptfoo
-
-# Verifizieren, dass beide ohne Architektur-Fehler starten:
-openclaw --version
-promptfoo --version
-```
-
-Falls die Installation an einer **nativen Node-Abhängigkeit** scheitert
-(`node-gyp`-Fehler, „prebuilt binary not found for arm64"):
-
-```bash
-# Build-Toolchain nachziehen und Neuinstallation erzwingen:
-sudo apt install -y build-essential python3-dev
-npm i -g openclaw --build-from-source
-```
-
-Bleibt eine Abhängigkeit hart x86-only, ist der **Fallback** ein x86-Host
-(siehe Alternativen unten) — der Rest der Lösung (CI, promptfoo, Sandbox) ist
-davon unberührt.
+Folge dem [versionsgebundenen Ablauf](openclaw-compatibility.md#install-and-validate-before-installing-any-service).
+Keine ungepinnten Installationen und keine Netzwerk-Skripte direkt in einer Shell
+ausführen. Bei nativen ARM64-Abhängigkeiten einen passenden Build prüfen; ein
+Wechsel auf x86 ist eine dokumentierte Hostentscheidung, keine stille Ersetzung.
 
 ## 4. Projekt aufsetzen
 
@@ -135,51 +98,25 @@ Telegram-Long-Polling ist rein ausgehend, also keine Portfreigabe nötig.
 
 ## 6. OpenClaw als Dienst (systemd)
 
-Damit der Orchestrator Reboots übersteht und sauber geloggt wird:
+Verwende die geprüfte [Unit deploy/tier0/openclaw.service](../../deploy/tier0/openclaw.service)
+und den [Pfad-/Rechtevertrag](openclaw-compatibility.md#paths-and-permissions).
+Die alte Kombination openclaw start / --config ist für die feste Version ungültig.
+Der Dienst startet openclaw gateway run; Konfiguration und persistenter State
+werden über explizite Umgebungsvariablen gewählt. ProtectSystem=strict lässt nur
+/var/lib/mcp-auditor beschreibbar. Dort liegt der vollständige Auditor-Workspace,
+die Secrets bleiben ausserhalb des Sandbox-Mounts unter /etc/mcp-auditor.
 
-```ini
-# /etc/systemd/system/openclaw.service
-[Unit]
-Description=OpenClaw gateway (MCP Continuous Auditor)
-After=network-online.target docker.service
-Wants=network-online.target
-Requires=docker.service
-
-[Service]
-Type=simple
-User=pi
-WorkingDirectory=/home/pi/mcp-continuous-auditor
-EnvironmentFile=/home/pi/mcp-continuous-auditor/.env
-ExecStart=/usr/bin/openclaw start --config openclaw/openclaw.json
-Restart=on-failure
-RestartSec=5
-# Härtung des Host-Prozesses:
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=read-only
-ReadWritePaths=/home/pi/mcp-continuous-auditor
-PrivateTmp=true
-
-[Install]
-WantedBy=multi-user.target
-```
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now openclaw
-journalctl -u openclaw -f          # Logs verfolgen
-```
-
-> Pfade (`User`, `WorkingDirectory`) an deinen tatsächlichen Benutzer anpassen.
-> Die `Protect*`-Direktiven härten den **Host**-Prozess; die Agenten-Sandbox
-> (Docker, `scope: agent`) bleibt davon getrennt die innere Isolationsschicht.
+Vor einer Installation: Konfiguration validieren, Pfade/Rechte/Node-PATH prüfen,
+systemd-analyze verify ausführen. Keine zweite native Gateway-Unit parallel
+installieren. Hoststart, Reboot und Docker-/Netzwerk-Abnahme bleiben echte
+Deployment-Prüfungen; dieser Vorlagencheck aktiviert keinen Dienst oder Zeitplan.
 
 ## 7. Smoke-Test
 
 ```bash
 # Auf Telegram dem Bot "audit" schreiben -> read-only ruff/mypy/pytest-Report.
 # Deterministische Verifikation lokal:
-promptfoo eval -c promptfoo/promptfooconfig.yaml
+./promptfoo/node_modules/.bin/promptfoo eval -c promptfoo/promptfooconfig.yaml
 ```
 
 ## Härtungs-Checkliste
