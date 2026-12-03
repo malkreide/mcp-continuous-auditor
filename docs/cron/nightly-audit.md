@@ -170,8 +170,10 @@ TELEGRAM_ANNOUNCE_TO="123456789" \                   # your Telegram chat/user i
   openclaw/cron/install.sh
 ```
 
-- `DRY_RUN=1` prints the exact `openclaw cron …` command without running it.
-- `OPENCLAW_CRON_REPLACE=1` replaces an existing `nightly-audit` job.
+- `DRY_RUN=1` prints an offline preview; it does not query the Gateway or prove model availability.
+- Installation always leaves the job **disabled**. Enable by ID only after pilot/operations acceptance.
+- `OPENCLAW_CRON_REPLACE=1` edits exactly one existing `nightly-audit` job in place and disables it; failed validation does not delete the previous job.
+- Use the [fixed runtime, protected state/workspace and service contract](../deployment/openclaw-compatibility.md).
 - For a Telegram forum topic, use `TELEGRAM_ANNOUNCE_TO="-1001234567890:topic:42"`.
 
 > **Writer ≠ checker.** Keep `OPENCLAW_AUDIT_MODEL` a *different* model family
@@ -198,8 +200,11 @@ jobs, so the CLI registration is how the spec goes live.
 ## Manage
 
 ```bash
-openclaw cron list                 # confirm it is registered
-openclaw cron run nightly-audit    # trigger once now (smoke test)
+openclaw cron list --all --json    # includes disabled jobs; record returned ID
+# Only after the approved pilot / operations acceptance:
+openclaw cron enable <id>
+# A manual run is a real audit and may send a report / route issues:
+openclaw cron run <id>
 openclaw cron edit  <id> --model "<ref>" --fallbacks ""   # change model, stay strict
 openclaw cron remove <id>          # uninstall
 ```

@@ -100,9 +100,9 @@ openclaw gateway run
 
 # 3. Run the deterministic verification locally
 #    key-less profile (no model key needed):
-promptfoo eval -c promptfoo/promptfooconfig.determ.yaml
+./promptfoo/node_modules/.bin/promptfoo eval -c promptfoo/promptfooconfig.determ.yaml
 #    full graded profile (llm-rubric + red-team; needs a grader key):
-promptfoo eval -c promptfoo/promptfooconfig.yaml
+./promptfoo/node_modules/.bin/promptfoo eval -c promptfoo/promptfooconfig.yaml
 ```
 
 > promptfoo is split into two profiles at the credential boundary — a key-less

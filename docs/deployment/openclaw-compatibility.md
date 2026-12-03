@@ -9,7 +9,7 @@ the nightly run.
 |---|---|---|
 | OpenClaw | 2026.12.1 | npm package + real CLI/Gateway CI smoke |
 | Node | 24.22.1 | security-patched 24.x; actual CLI CI runtime |
-| Python | 3.13.11 | CLI smoke runtime; existing suite also runs on 3.11 and 3.13 |
+| Python | 3.13.18 | CLI smoke runtime; existing suite also runs on 3.11 and 3.13 |
 | uv | 0.13.12 | fixed host candidate; verify executable on selected host in D3 |
 | Docker Engine | 29.10.1 | fixed host candidate; architecture, image and isolation acceptance in D3 |
 | promptfoo | 0.121.17 | existing `promptfoo/package-lock.json`; install with `npm ci` |

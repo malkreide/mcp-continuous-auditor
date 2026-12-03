@@ -148,6 +148,20 @@ def main() -> None:
                     assert job["enabled"] is False, job
                     assert job["payload"]["fallbacks"] == [], job
                     job_id = job["id"]
+                    replaced = subprocess.run(
+                        ["bash", str(ROOT / "openclaw/cron/install.sh")],
+                        env={**env, "OPENCLAW_CRON_REPLACE": "1"},
+                        text=True,
+                        capture_output=True,
+                        timeout=120,
+                    )
+                    assert replaced.returncode == 0, replaced.stdout + replaced.stderr
+                    jobs = json.loads(run("cron", "list", "--all", "--json").stdout)[
+                        "jobs"
+                    ]
+                    assert len(jobs) == 1 and jobs[0]["id"] == job_id, jobs
+                    assert jobs[0]["enabled"] is False, jobs
+                    assert jobs[0]["payload"]["fallbacks"] == [], jobs
                 finally:
                     stop(process)
                 process = start(log)
@@ -157,6 +171,7 @@ def main() -> None:
                     ]
                     assert len(jobs) == 1 and jobs[0]["id"] == job_id, jobs
                     assert jobs[0]["enabled"] is False, jobs
+                    assert jobs[0]["payload"]["fallbacks"] == [], jobs
                     assert config.read_bytes() == before, "Read-only config changed"
                 finally:
                     stop(process)

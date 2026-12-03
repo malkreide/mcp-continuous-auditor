@@ -114,7 +114,7 @@ Deployment-Prüfungen; dieser Vorlagencheck aktiviert keinen Dienst oder Zeitpla
 ```bash
 # Auf Telegram dem Bot "audit" schreiben -> read-only ruff/mypy/pytest-Report.
 # Deterministische Verifikation lokal:
-promptfoo eval -c promptfoo/promptfooconfig.yaml
+./promptfoo/node_modules/.bin/promptfoo eval -c promptfoo/promptfooconfig.yaml
 ```
 
 ## Härtungs-Checkliste

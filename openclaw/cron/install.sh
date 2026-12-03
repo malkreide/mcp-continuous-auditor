@@ -51,7 +51,7 @@ command -v python3  >/dev/null || { echo "FATAL: python3 not found (needed to re
 [ -f "${SPEC}" ] || { echo "FATAL: spec not found: ${SPEC}" >&2; exit 1; }
 required_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["openclaw"])' "${HERE}/../runtime-versions.json")"
 actual_version="$(openclaw --version)"
-[[ "${actual_version}" =~ (^|[[:space:]])${required_version//./\.}($|[[:space:]]) ]] || {
+[[ " ${actual_version} " == *" ${required_version} "* ]] || {
   echo "FATAL: expected OpenClaw ${required_version}; found ${actual_version}" >&2; exit 1;
 }
 [[ "${OPENCLAW_AUDIT_MODEL}" == */* ]] || {

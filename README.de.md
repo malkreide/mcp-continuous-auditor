@@ -100,9 +100,9 @@ openclaw gateway run
 
 # 3. Deterministische Verifikation lokal ausführen
 #    key-loses Profil (kein Modell-Key nötig):
-promptfoo eval -c promptfoo/promptfooconfig.determ.yaml
+./promptfoo/node_modules/.bin/promptfoo eval -c promptfoo/promptfooconfig.determ.yaml
 #    volles graded-Profil (llm-rubric + Red-Team; braucht Grader-Key):
-promptfoo eval -c promptfoo/promptfooconfig.yaml
+./promptfoo/node_modules/.bin/promptfoo eval -c promptfoo/promptfooconfig.yaml
 ```
 
 > promptfoo ist an der Credential-Grenze in zwei Profile geteilt — ein key-loses

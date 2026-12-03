@@ -26,7 +26,7 @@ class OpenClawInstallTest(unittest.TestCase):
             "import json, os, sys\n"
             "a = sys.argv[1:]\n"
             'with open(os.environ["CALLS"], "a") as f: f.write(json.dumps(a)+"\\n")\n'
-            'if a == ["--version"]: print("2026.12.1"); sys.exit(0)\n'
+            'if a == ["--version"]: print(os.getenv("VERSION", "OpenClaw 2026.12.1 (fixture)")); sys.exit(0)\n'
             'if a[:2] == ["config", "validate"]: sys.exit(int(os.getenv("CONFIG_RC", "0")))\n'
             'if a[:2] == ["models", "list"]:\n'
             ' print(os.getenv("MODELS", \'{"models":[{"key":"test/good","available":true}]}\')); sys.exit(0)\n'
@@ -74,6 +74,14 @@ class OpenClawInstallTest(unittest.TestCase):
         result, calls = self.run_installer(LIST_RC="1")
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assert_no_mutation(calls)
+
+    def test_different_version_stops_before_rpc(self):
+        for version in ("2026.12.2", "2026X12X1", "2026.12.10"):
+            with self.subTest(version=version):
+                self.calls.unlink(missing_ok=True)
+                result, calls = self.run_installer(VERSION=version)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(calls, [["--version"]])
 
     def test_malformed_listing_stops_before_mutation(self):
         result, calls = self.run_installer(JOBS="not JSON")
