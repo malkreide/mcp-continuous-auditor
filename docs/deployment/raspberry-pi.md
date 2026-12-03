@@ -34,8 +34,10 @@ orchestriert nur und ruft Cloud-APIs auf — eine leichte Last. Kein lokales Mod
 
 ## 1. Betriebssystem
 
-**64-bit Raspberry Pi OS (Bookworm) ist Pflicht** — 32-bit kann Docker und die
-Toolchains nicht sauber betreiben.
+Ein **64-bit Linux mit systemd 254+** ist für die geprüfte Dienstvorlage nötig.
+Bookworm mit systemd 252 erfüllt deren cgroup-Vertrag nicht; vor der Auswahl
+Raspberry-Pi-OS-/Debian-Version und ARM64-Pakete am Gerät prüfen. 32-bit erfüllt
+den Toolchain-Vertrag nicht.
 
 ```bash
 # Architektur prüfen — muss aarch64 liefern:

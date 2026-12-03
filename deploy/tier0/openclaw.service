@@ -25,6 +25,10 @@ RestartPreventExitStatus=78
 RestartSec=5
 TimeoutStopSec=90
 UMask=0077
+# OpenClaw's agent-exec cgroup supervision requires systemd 254+.
+Delegate=yes
+DelegateSubgroup=gateway
+MemoryAccounting=yes
 StateDirectory=mcp-auditor
 StateDirectoryMode=0700
 NoNewPrivileges=true

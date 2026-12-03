@@ -92,6 +92,10 @@ foreground `openclaw gateway run` and `OPENCLAW_CONFIG_PATH` in
 state is explicitly writable under ProtectSystem=strict. Exit 78 (invalid config)
 does not enter a restart loop. Do not also run `openclaw gateway install`: that
 creates another native service and can start it immediately.
+The unit requires systemd 254+ and delegates a `gateway` subgroup for OpenClaw's
+agent-exec cgroup supervision. Older systemd (for example Debian Bookworm's 252)
+does not satisfy this contract. Check `systemd --version` on the selected host;
+CI's foreground smoke cannot demonstrate service-owned cgroup delegation.
 
 After D1/D3 approval and offline validation, the operator may install the unit,
 check `systemd-analyze verify`, start it, query `openclaw gateway health --json`,
@@ -131,7 +135,9 @@ python scripts/openclaw_compat_smoke.py
 ```
 
 The smoke uses fresh temporary state, dummy credentials, no enabled channels and
-only a **disabled** job. It validates the production template, rejects an unknown
+only a **disabled** job. Its configured model is a local HTTP catalog fixture;
+inference endpoints reject and record any attempt. No cloud provider key is used.
+It validates the production template, rejects an unknown
 model, creates via the real installer/RPC, restarts the Gateway, and checks the
 same job ID, disabled state, empty fallbacks and unchanged read-only config. It
 never invokes an agent, provider inference or channel delivery. No system service

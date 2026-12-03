@@ -15,10 +15,57 @@ import signal
 import socket
 import subprocess
 import tempfile
+import threading
 import time
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def local_model_catalog():
+    """An actual local catalog, never a paid provider or an inference endpoint."""
+    unexpected = []
+
+    class Catalog(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != "/v1/models":
+                unexpected.append(("GET", self.path))
+                self.send_error(503)
+                return
+            body = json.dumps(
+                {
+                    "object": "list",
+                    "data": [
+                        {"id": "fixture-model", "object": "model", "owned_by": "compat"}
+                    ],
+                }
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            unexpected.append(("POST", self.path))
+            self.send_error(503, "Inference is forbidden in the compatibility smoke")
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Catalog)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/v1"
+        assert not unexpected, f"Unexpected model API calls: {unexpected}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 def main() -> None:
@@ -28,7 +75,10 @@ def main() -> None:
     if not cli:
         raise SystemExit("openclaw is required")
     versions = json.loads((ROOT / "openclaw/runtime-versions.json").read_text())
-    with tempfile.TemporaryDirectory(prefix="auditor-openclaw-") as tmp:
+    with (
+        tempfile.TemporaryDirectory(prefix="auditor-openclaw-") as tmp,
+        local_model_catalog() as model_url,
+    ):
         base = Path(tmp)
         state, workspace = base / "state", base / "workspace"
         state.mkdir()
@@ -44,8 +94,7 @@ def main() -> None:
             "OPENCLAW_GATEWAY_TOKEN": "compat-fixture-token-never-deploy",
             "TELEGRAM_ALLOW_FROM": "12345",
             "TELEGRAM_BOT_TOKEN": "compat-fixture-never-send",
-            "OPENAI_API_KEY": "compat-fixture-no-provider-request",
-            "OPENCLAW_AUDIT_MODEL": "openai/gpt-4o-mini",
+            "OPENCLAW_AUDIT_MODEL": "compat/fixture-model",
             "TELEGRAM_ANNOUNCE_TO": "12345",
             "PYTHONUTF8": "1",
         }
@@ -66,11 +115,21 @@ def main() -> None:
         config.write_text(json.dumps(template))
         run("config", "validate", "--json")
         template["channels"] = {}
+        template["models"] = {
+            "providers": {
+                "compat": {
+                    "baseUrl": model_url,
+                    "apiKey": "local-fixture-only",
+                    "api": "openai-completions",
+                    "models": [{"id": "fixture-model", "name": "Local fixture"}],
+                }
+            }
+        }
         template["agents"]["defaults"]["model"] = {
-            "primary": "openai/gpt-4o-mini",
+            "primary": "compat/fixture-model",
             "fallbacks": [],
         }
-        template["agents"]["defaults"]["models"] = {"openai/gpt-4o-mini": {}}
+        template["agents"]["defaults"]["models"] = {"compat/fixture-model": {}}
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
