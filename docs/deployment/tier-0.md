@@ -20,24 +20,34 @@ own ways. The security *core* is already present at Tier 0:
 
 ## What you run
 
+Use the [fixed OpenClaw 2026.12.1 compatibility contract](openclaw-compatibility.md)
+for protected config/state/workspace paths and the reviewed service template.
+The committed schedules and installer create **disabled** jobs; activating them
+requires a separate accepted pilot and operations decision.
+
 ```bash
 git clone https://github.com/malkreide/mcp-continuous-auditor.git
 cd mcp-continuous-auditor
 cp .env.example .env        # TELEGRAM_*, ANTHROPIC_API_KEY, a cross-family grader
                             # key (OPENAI_API_KEY) or GRADER_PROVIDER=ollama:…,
                             # GITHUB_TOKEN (contents+pull-requests+issues), TARGET_REPO
-npm i -g openclaw promptfoo # or npx
+npm i -g openclaw@2026.12.1
+(cd promptfoo && npm ci)
 
 # One-shot audit, direct (no microVM). The key-less determ profile needs no grader:
 TARGET_REPO=malkreide/zurich-opendata-mcp PROMPTFOO_PROFILE=determ \
   bash scripts/nightly-audit.sh
 
-# Proactive daily cron (03:00 → Telegram):
+# Offline preview of the proposed daily job (no Gateway RPC, no activation):
+DRY_RUN=1 \
 OPENCLAW_AUDIT_MODEL="anthropic/claude-opus-4-…" TELEGRAM_ANNOUNCE_TO="123456789" \
   openclaw/cron/install.sh
 ```
 
 The OpenClaw agent runs in its Docker sandbox (`openclaw.json` → `sandbox: all`).
+The template defaults to no network; configure and test the approved tool image,
+mounts and controlled egress in D3 before any live audit (do not assume package
+tools or network access already exist inside the sandbox).
 The model layer (llm-rubric + red-team, the `graded` profile) runs in **CI** on
 every PR with secrets — see the CI template — so Tier 0 does not need a grader key
 on the host for the nightly `determ` run.

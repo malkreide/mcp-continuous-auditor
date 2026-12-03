@@ -2,7 +2,7 @@
   "_comment": "Canonical, version-controlled spec for the WEEKLY improve-loop cron (Plan Phase 6c) — realized via openclaw/cron/install.sh JOB=improve-loop (OpenClaw manages schedules through the CLI, not config files). Weekly, NOT nightly: the writer calls a cloud model per iteration, and the plan's Fertig-wenn criterion requires the daily 03:00 nightly-audit to run unaffected — hence Sunday 04:30, staggered behind that night's audit instead of the plan's illustrative 'So 03:00'. HARD-FAIL ON UNRESOLVABLE MODEL: payload.model is explicit, payload.fallbacks is [] (strict).",
 
   "name": "improve-loop",
-  "enabled": true,
+  "enabled": false,
 
   "schedule": {
     "kind": "cron",

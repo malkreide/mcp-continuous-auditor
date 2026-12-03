@@ -2,7 +2,7 @@
   "_comment": "Canonical, version-controlled spec for the daily 03:00 OpenClaw cron audit (Plan Phase 4). OpenClaw has no config-file import for cron jobs — schedules are managed with `openclaw cron add|edit|remove` — so this file is the reviewable source of truth that openclaw/cron/install.sh realizes via the CLI. The ${...} placeholders are filled from env at install time (NEVER commit real values). HARD-FAIL ON UNRESOLVABLE MODEL: payload.model is set explicitly and payload.fallbacks is [] (strict). OpenClaw then fails the run with a validation error if the model cannot be resolved, instead of silently falling back — exactly the Phase-4 requirement 'Bei nicht aufloesbarem Modell: hart fehlschlagen, nicht still ausweichen'.",
 
   "name": "nightly-audit",
-  "enabled": true,
+  "enabled": false,
 
   "schedule": {
     "kind": "cron",

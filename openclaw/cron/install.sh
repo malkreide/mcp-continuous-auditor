@@ -29,9 +29,9 @@
 #   TELEGRAM_ANNOUNCE_TO   (required) chat/user id the report is announced to
 #                          (e.g. 123456789, or -1001234567890:topic:42 for a
 #                          forum topic).
-#   OPENCLAW_CRON_REPLACE  set to 1 to remove an existing job of the same name
-#                          before creating (otherwise install refuses to clobber).
-#   DRY_RUN                set to 1 to print the command without executing it.
+#   OPENCLAW_CRON_REPLACE  set to 1 to update one existing job IN PLACE, disabled.
+#   DRY_RUN                offline command preview; no Gateway RPC or mutation.
+# Jobs are always installed DISABLED. Enable by ID only after operator approval.
 #
 set -euo pipefail
 
@@ -49,6 +49,14 @@ SPEC="${HERE}/${JOB_NAME}.json"
 command -v openclaw >/dev/null || { echo "FATAL: openclaw CLI not found on PATH" >&2; exit 127; }
 command -v python3  >/dev/null || { echo "FATAL: python3 not found (needed to read the spec)" >&2; exit 127; }
 [ -f "${SPEC}" ] || { echo "FATAL: spec not found: ${SPEC}" >&2; exit 1; }
+required_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["openclaw"])' "${HERE}/../runtime-versions.json")"
+actual_version="$(openclaw --version)"
+[[ "${actual_version}" =~ (^|[[:space:]])${required_version//./\.}($|[[:space:]]) ]] || {
+  echo "FATAL: expected OpenClaw ${required_version}; found ${actual_version}" >&2; exit 1;
+}
+[[ "${OPENCLAW_AUDIT_MODEL}" == */* ]] || {
+  echo "FATAL: use an explicit provider/model reference, not an alias" >&2; exit 1;
+}
 
 # Pull the schedule, tz and prompt straight out of the committed spec so the CLI
 # call can never drift from the reviewed JSON. python reads the file directly —
@@ -70,19 +78,58 @@ MESSAGE="$(read_spec payload.message)"
 THINKING="$(read_spec payload.thinking)"
 TIMEOUT="$(read_spec payload.timeoutSeconds)"
 
-# Idempotency: refuse to create a duplicate unless OPENCLAW_CRON_REPLACE=1.
-existing_id="$(openclaw cron list --json 2>/dev/null \
-  | python3 -c 'import json,sys
-try: jobs=json.load(sys.stdin)
-except Exception: jobs=[]
-jobs = jobs.get("jobs", jobs) if isinstance(jobs, dict) else jobs
-print(next((j.get("id","") for j in jobs if j.get("name")=="'"${JOB_NAME}"'"), ""))' \
-  || true)"
+# Build the disabled create command before any RPC, for an offline preview.
+set -- cron create "${CRON_EXPR}" "${MESSAGE}" --name "${JOB_NAME}" \
+  --tz "${CRON_TZ}" --session isolated --model "${OPENCLAW_AUDIT_MODEL}" \
+  --fallbacks "" --thinking "${THINKING}" --timeout-seconds "${TIMEOUT}" \
+  --announce --channel telegram --to "${TELEGRAM_ANNOUNCE_TO}" --disabled
+if [ "${DRY_RUN:-0}" = "1" ]; then
+  echo "DRY_RUN: offline preview only; model credentials and duplicate jobs are NOT checked."
+  printf 'openclaw'; printf ' %q' "$@"; printf '\n'
+  exit 0
+fi
+
+# Validate BEFORE touching a job. Listing a model is a local availability check,
+# not a paid provider inference; runtime/provider failures still fail the run.
+openclaw config validate
+models="$(openclaw models list --json)"
+python3 - "${OPENCLAW_AUDIT_MODEL}" "${models}" <<'PY'
+import json, sys
+models = json.loads(sys.argv[2])["models"]
+if not isinstance(models, list) or not any(
+    isinstance(m, dict) and m.get("key") == sys.argv[1] and m.get("available") is True
+    for m in models
+):
+    sys.exit("FATAL: explicit model is unknown or unavailable; no job was changed")
+PY
+
+# Include DISABLED jobs. Never turn an RPC/JSON error into an empty inventory.
+jobs="$(openclaw cron list --all --json)"
+existing_id="$(python3 - "${JOB_NAME}" "${jobs}" <<'PY'
+import json, sys
+document = json.loads(sys.argv[2])
+jobs = document["jobs"]
+if not isinstance(jobs, list) or not all(isinstance(j, dict) for j in jobs):
+    sys.exit("FATAL: malformed job inventory")
+matches = [j for j in jobs if j.get("name") == sys.argv[1]]
+if len(matches) > 1:
+    sys.exit("FATAL: multiple matching jobs; resolve ambiguity manually")
+if matches:
+    identifier = matches[0].get("id")
+    if not isinstance(identifier, str) or not identifier or identifier.startswith("-"):
+        sys.exit("FATAL: missing or invalid existing job ID")
+    print(identifier)
+PY
+)"
 
 if [ -n "${existing_id}" ]; then
   if [ "${OPENCLAW_CRON_REPLACE:-0}" = "1" ]; then
-    echo "==> removing existing '${JOB_NAME}' job (${existing_id}) [OPENCLAW_CRON_REPLACE=1]"
-    [ "${DRY_RUN:-0}" = "1" ] || openclaw cron remove "${existing_id}"
+    # Edit atomically instead of delete-then-create: a failed edit preserves the
+    # existing job. No schedule is activated by installation or replacement.
+    set -- cron edit "${existing_id}" --cron "${CRON_EXPR}" --message "${MESSAGE}" \
+      --tz "${CRON_TZ}" --session isolated --model "${OPENCLAW_AUDIT_MODEL}" \
+      --fallbacks "" --thinking "${THINKING}" --timeout-seconds "${TIMEOUT}" \
+      --announce --channel telegram --to "${TELEGRAM_ANNOUNCE_TO}" --disable
   else
     echo "A '${JOB_NAME}' cron job already exists (id ${existing_id})." >&2
     echo "Re-run with OPENCLAW_CRON_REPLACE=1 to replace it, or edit it with:" >&2
@@ -91,24 +138,6 @@ if [ -n "${existing_id}" ]; then
   fi
 fi
 
-# Build the create command. --fallbacks "" => strict, no silent model fallback.
-set -- \
-  cron create "${CRON_EXPR}" "${MESSAGE}" \
-  --name "${JOB_NAME}" \
-  --tz "${CRON_TZ}" \
-  --session isolated \
-  --model "${OPENCLAW_AUDIT_MODEL}" \
-  --fallbacks "" \
-  --thinking "${THINKING}" \
-  --timeout-seconds "${TIMEOUT}" \
-  --announce \
-  --channel telegram \
-  --to "${TELEGRAM_ANNOUNCE_TO}"
-
-echo "==> openclaw cron create '${JOB_NAME}'  (${CRON_EXPR} ${CRON_TZ}, model=${OPENCLAW_AUDIT_MODEL}, fallbacks=strict)"
-if [ "${DRY_RUN:-0}" = "1" ]; then
-  printf '   DRY_RUN — would run: openclaw'; printf ' %q' "$@"; printf '\n'
-  exit 0
-fi
 openclaw "$@"
-echo "==> done. Inspect with: openclaw cron list   ·   trigger once with: openclaw cron run ${JOB_NAME}"
+echo "==> installed DISABLED. Inspect: openclaw cron list --all --json"
+echo "Enable/run only by the returned job ID after deployment acceptance."
