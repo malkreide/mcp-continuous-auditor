@@ -24,7 +24,6 @@
   },
   "agents": {
     "defaults": {
-      "heartbeat": { "every": "0m" },
       "workspace": "${OPENCLAW_AUDITOR_WORKSPACE}",
       "sandbox": {
         "mode": "all",
