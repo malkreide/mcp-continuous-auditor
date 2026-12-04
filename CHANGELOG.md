@@ -17,6 +17,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Add regression coverage using the actual Zurich Discovery response captured
   on 2026-12-01, official-field precedence and the real inventory identifiers.
 
+### Changed — the OpenClaw compatibility job runs on a fixed image
+
+Run 47036508033 went red in `setup-python` with «3.13.11 not found for Ubuntu
+26.04»: `ubuntu-latest` had moved to Ubuntu 26.04, and the Python pin in
+`openclaw/runtime-versions.json` had no build for it. Nothing in this
+repository had changed. The pin is `3.13.18` since `06538c4`; this closes the
+way it broke.
+
+* **`pinned-cli`** in `.github/workflows/openclaw-compat.yml` runs on
+  `ubuntu-26.04` instead of `ubuntu-latest`. The label is listed as generally
+  available in `actions/runner-images`, and the last green run on `main`
+  (47044954214, `5259fa5`) already reported `Image: ubuntu-26.04`, version
+  20261122.9.1 — so today's run does not change, only the next silent move
+  is ruled out.
+* What it does not fix: GitHub still updates the 26.04 image weekly, and the
+  label will be deprecated one day. Both are visible events — an image release,
+  a deprecation notice — rather than a pin that stops resolving overnight.
+  Raising the label belongs with raising the pins.
+* The other workflows stay on `ubuntu-latest`: they ask for a minor line
+  (`3.11`, `3.12`, `3.13`), not a patch release, and `setup-python` resolves
+  those to whatever build the current image has.
+* No runbook under `openclaw/` or `docs/` names the CI runner, so none changes.
+
 ### Changed — pr_health waits out a short GitHub 503 burst
 
 Run 43246726740 (2026-11-12) went red with 0 findings in 36 open pull requests:

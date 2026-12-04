@@ -11,7 +11,12 @@ permissions:
 
 jobs:
   pinned-cli:
-    runs-on: ubuntu-latest
+    # A fixed image, not ubuntu-latest. The steps install exact versions from
+    # openclaw/runtime-versions.json, and setup-python only serves builds made
+    # for the runner's Ubuntu release: when ubuntu-latest moved to 26.04,
+    # Python 3.13.11 had none (run 47036508033). Move this label deliberately,
+    # together with the pins, not on GitHub's migration schedule.
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
