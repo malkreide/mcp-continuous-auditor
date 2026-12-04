@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — the `mcp-audit-skill` pin is raised to `v3.4.0`
+
+`audit-pin-drift` went red on its scheduled runs of 2026-11-23 and 2026-11-30:
+this repository cited `v3.1.0`, the latest release upstream is `v3.4.0`. Three
+releases lie in between (`v3.2.0`, `v3.3.0`, `v3.4.0`), so the reading came
+first again, before any link was touched.
+
+Every target a link here makes a claim about was held against both tags, by
+Git object id where the path is unchanged and by reading where it is not:
+
+| cited as | path in `mcp-audit-skill` | `v3.1.0` → `v3.4.0` |
+|---|---|---|
+| step 1.4 recall ground truth | `skills/mcp-data-source-probe/` | unchanged (same tree) |
+| rule 5 — recall in the tests | `skills/mcp-data-fidelity/` | unchanged (same tree) |
+| rules 1–4, stateless, legacy SSE, `parlament-mcp#29` | `skills/mcp-transport-hardening/` | unchanged (same tree) |
+| `OPS-005`, from this repository's #29 | `checks/OPS-005.md` | **changed — claim holds** |
+| `ARCH-014` | `checks/ARCH-014.md` | unchanged (same blob) |
+| chain membership | `docs/quality-chain.json` | unchanged (same blob) |
+
+`OPS-005` is the one cited file that moved, and it moved in all three
+releases: a seventh manifestation (a gate that passed only under its own
+runtime — cp1252, path separators) and Mode 5 `runtime_test` in `v3.2.0`; a
+Mode 5 loop that runs only registered gates in `v3.3.0`; a rewritten Mode 1
+pipe search, `python3` on Windows as a third runtime form, and unchecked
+scripts named in the report in `v3.4.0`. What this repository cites is
+untouched by all of it: the title, `pdf_ref: "Custom (Portfolio-Fundstück
+mcp-continuous-auditor#29)"`, the first manifestation — the suite that no
+workflow ever ran — and the source line pointing at #29 read the same at both
+tags. The catalogue stays at 120 checks, and each release notes that §5
+triggers no re-audit.
+
+The `mcp-audit` row links the repository root, whose README changed in
+`v3.4.0` (`PYTHONUTF8=1` per session instead of in the profile,
+`scripts/build-skill.sh` removed). Neither is cited here.
+
+Not measured as part of this change: whether this repository's own gates pass
+the sharpened `OPS-005` — Mode 1's new pipe search and Mode 5 under
+`PYTHONIOENCODING=cp1252`. That is a self-audit, not a citation, and it is a
+separate decision.
+
+* **`PIN`** in `tests/test_quality_chain_table.py` is `v3.4.0`.
+* **Both READMEs** link their skills and the catalogue at `v3.4.0`. The
+  sentence on the merge keeps naming `v3.0.0` — it says *when* the skills moved
+  under `skills/`, which stays true.
+* **`docs/probes/vendored-copy.md`** cites `ARCH-014` at `v3.4.0`.
+* The entry for the `v3.1.0` bump below and the synthetic tags in
+  `tests/test_audit_pin_drift.py` keep their versions: history and fixtures,
+  not claims about what the skill says now.
+
 ### Fixed — spec probe reads Discovery and the real inventory schema
 
 * Read the official `server/discover` field `supportedVersions` before legacy
