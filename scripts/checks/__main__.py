@@ -51,7 +51,23 @@ def select(numbers: list[int], *, include_network: bool) -> list[Check]:
     return [by_number[n] for n in numbers]
 
 
+def _ausgabe_haelt_jedes_zeichen_aus() -> None:
+    """stdout behaelt seine Kodierung, schreibt Unkodierbares aber als Escape.
+
+    Die Befunde reichen Ruffs Ausgabe durch, und die zitiert Quelltextzeilen —
+    in 35 der 113 Python-Dateien hier stehen Zeichen ausserhalb von cp1252.
+    Unter Windows mit umgeleiteter Ausgabe brach ein rotes Gate deshalb an der
+    ersten solchen Zeile mit `UnicodeEncodeError` ab: rot aus dem falschen
+    Grund, und die uebrigen Befunde des Laufs fehlten (OPS-005, Laufzeit).
+    `backslashreplace` ist, was Python auf stderr ohnehin tut.
+    """
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(errors="backslashreplace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _ausgabe_haelt_jedes_zeichen_aus()
     args = parse_args(argv)
     root = args.root.resolve()
     checks = select(args.numbers, include_network=args.include_network)

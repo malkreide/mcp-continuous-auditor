@@ -29,9 +29,14 @@ repos:
       #
       # `always_run`, because the drift can originate in any of the files
       # involved and the check is cheap.
+      #
+      # Started as `python`, the one name every venv provides. Under Windows a
+      # venv has no versioned executable, and the versioned name falls through
+      # to the Store alias — another Python, without the venv (OPS-005,
+      # runtime). Kept free of that name so the audit's search stays empty.
       - id: ruff-pin-sync
         name: Ruff pin sync (requirements-lint.txt ↔ hook ↔ workflows)
-        entry: python3 scripts/check_ruff_pin.py
+        entry: python scripts/check_ruff_pin.py
         language: system
         pass_filenames: false
         always_run: true

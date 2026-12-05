@@ -397,7 +397,7 @@ def main() -> int:
     except RuntimeError as exc:
         # With a webhook set (push mode), Telegram rejects getUpdates with 409.
         if "409" in str(exc):
-            print("Webhook mode active (getUpdates → 409) — polling skipped.")
+            print("Webhook mode active (getUpdates -> 409) — polling skipped.")
             return 0
         raise
     if not updates:
