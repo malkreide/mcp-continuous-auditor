@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — this repository audited against its own `OPS-005`
+
+`OPS-005` came out of this repository's #29. After the pin moved to `v3.4.0`,
+which sharpened the check in all three releases since `v3.1.0`, the repository
+was held against all five modes and thirteen pass criteria. The report, with
+every measurement, every counter-check and every script left unrun named with
+its reason, is `docs/reviews/2026-12-05-ops-005-selbstaudit.md`.
+
+Modes 1 to 4 held: tests run on `push` and `pull_request`, every conditional
+step has a visible consequence, the new pipe search finds no candidate, the
+portfolio width check and the dependency-skip gate both fire when they should.
+Four findings in mode 5 are fixed here, one commit each:
+
+* **The pin-sync hook and `scripts/validate.sh` start Python as `python`.**
+  Under Windows a venv has no versioned executable, and the versioned name
+  falls through to the Store alias — another Python, without the venv.
+  `validate.sh` keeps the versioned name as its fallback.
+* **`tests/test_gates_cp1252.py`** runs `check_ruff_pin.py`, `dogfood_gate.py`
+  and the module behind `validate.sh` under `PYTHONIOENCODING=utf-8` and
+  `=cp1252` and demands the same exit code without a traceback. Nothing
+  enforced that on the runner before, and `lint.yml` and `tests.yml` set
+  `PYTHONUTF8=1`, which hides exactly this failure. A second test holds the
+  list of gates against every script a hook or workflow names; the harness
+  checks itself against a throwaway gate that prints U+2192.
+* **A red lint gate names every finding under cp1252.** `python -m
+  scripts.checks` passes Ruff's output through, Ruff quotes the offending
+  line, and 35 of 113 Python files carry characters outside cp1252. The gate
+  crashed at the first such line and dropped the rest of the run. stdout now
+  writes what it cannot encode as an escape, as Python already does on stderr.
+* **`scripts/telegram_intake.py`** prints `->` instead of U+2192 in its
+  push-mode message. A candidate rather than a finding — it runs only on the
+  Linux runner — and the one string outside cp1252 in any script a workflow
+  names.
+
+Two findings stay open as decisions, each with a recommendation in the report:
+the demo under `examples/worker-tdd-demo` configures pytest and strict mypy
+that no workflow runs (green when measured today), and the dependency-skip
+gate cannot see four test classes that skip when a script of this repository
+is missing.
+
 ### Changed — the `mcp-audit-skill` pin is raised to `v3.4.0`
 
 `audit-pin-drift` went red on its scheduled runs of 2026-11-23 and 2026-11-30:
