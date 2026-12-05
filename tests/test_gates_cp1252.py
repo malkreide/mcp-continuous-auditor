@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -187,6 +188,36 @@ class GatesUnterCp1252(unittest.TestCase):
                     f"{name} endet unter cp1252 mit {ist.returncode} statt "
                     f"{soll.returncode}:\n{ist.stderr[-2000:]}",
                 )
+
+
+@unittest.skipIf(shutil.which("ruff") is None, "ruff binary not installed")
+class EinRotesGateBleibtAusDemselbenGrundRot(unittest.TestCase):
+    """Der gruene Pfad oben belegt nur die Erfolgsmeldungen.
+
+    `python -m scripts.checks` reicht auf dem roten Pfad Ruffs Ausgabe durch,
+    samt zitierter Quelltextzeile. Gemessen beim Selbstaudit: Ein Befund in
+    einer Zeile mit U+2192 liess das Gate unter cp1252 mit Traceback enden,
+    und der zweite Befund wurde nie gedruckt. Hier stehen deshalb zwei.
+    """
+
+    def test_beide_befunde_erscheinen_ohne_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "bad.py").write_text(
+                "import os  # → eins\nimport sys  # → zwei\n",
+                encoding="utf-8",
+            )
+            aufruf = ("-m", "scripts.checks", "3", "--root", tmp)
+            soll = _lauf(aufruf, "utf-8")
+            ist = _lauf(aufruf, "cp1252")
+        self.assertEqual(soll.returncode, 1, soll.stdout[-2000:])
+        self.assertEqual(ist.returncode, 1, ist.stderr[-2000:])
+        self.assertFalse(
+            "Traceback (most recent call last)" in ist.stderr,
+            f"rot aus dem falschen Grund:\n{ist.stderr[-2000:]}",
+        )
+        for name in ("`os` imported but unused", "`sys` imported but unused"):
+            with self.subTest(befund=name):
+                self.assertTrue(name in ist.stdout, f"fehlt: {name}")
 
 
 class JedesErwaehnteSkriptIstEingeordnet(unittest.TestCase):
