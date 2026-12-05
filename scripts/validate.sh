@@ -6,8 +6,11 @@
 # only the entry point.
 set -euo pipefail
 
-PY="${PYTHON:-python3}"
-command -v "$PY" >/dev/null 2>&1 || PY=python
+# `python` first: under Windows (Git Bash) a venv has no python3.exe, and
+# `python3` would start the Store alias instead of the venv (OPS-005).
+# `python3` remains the fallback for hosts that ship no `python`.
+PY="${PYTHON:-python}"
+command -v "$PY" >/dev/null 2>&1 || PY=python3
 
 cd "$(dirname "$0")/.."
 exec "$PY" -m scripts.checks "$@"
