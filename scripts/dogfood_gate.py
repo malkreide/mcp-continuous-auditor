@@ -27,7 +27,7 @@ would be the failure mode it exists to prevent.
 WHY `gap` WARNS RATHER THAN FAILS
 ---------------------------------
 A `gap` is an applicable gate the auditor does not run. Failing on it would
-make the guard unadoptable on the day it lands (`mypy` is one today), and the
+make the guard unadoptable on the day it lands (`mypy` was one that day), and the
 predictable response would be to delete the entry rather than the gap. Warning
 keeps it in every CI run's annotations and in this file, where removing it is a
 visible edit. The classification is enforced; the remedy is scheduled.

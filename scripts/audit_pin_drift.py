@@ -99,16 +99,16 @@ def read_pin(path: Path | None = None, name: str = PIN_NAME) -> str:
 
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     for node in tree.body:
-        targets = (
-            node.targets
-            if isinstance(node, ast.Assign)
-            else [node.target]
-            if isinstance(node, ast.AnnAssign)
-            else []
-        )
+        targets: list[ast.expr]
+        value: ast.expr | None  # `x: str` with no value is an AnnAssign too
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign):
+            targets, value = [node.target], node.value
+        else:
+            continue
         for target in targets:
             if isinstance(target, ast.Name) and target.id == name:
-                value = node.value
                 if isinstance(value, ast.Constant) and isinstance(value.value, str):
                     return value.value
                 raise LookupError(

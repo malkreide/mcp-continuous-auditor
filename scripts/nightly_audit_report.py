@@ -1136,7 +1136,8 @@ def main() -> int:
 
     if args.from_evidence:
         ev = _load_evidence(Path(args.from_evidence))
-        gates = ev.get("gates") if isinstance(ev.get("gates"), dict) else {}
+        raw_gates = ev.get("gates")
+        gates = raw_gates if isinstance(raw_gates, dict) else {}
         for name in _GATE_NAMES:
             setattr(args, name, _gate_from_evidence(gates, name))
         if not args.target:

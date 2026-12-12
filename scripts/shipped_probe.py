@@ -1206,9 +1206,8 @@ def pick_tool(tools: list[dict[str, Any]], preferred: str = "") -> tuple[str, st
             return preferred, ""
         return "", f"the requested tool {preferred!r} is not in tools/list"
     for name, spec in by_name.items():
-        schema = (
-            spec.get("inputSchema") if isinstance(spec.get("inputSchema"), dict) else {}
-        )
+        raw_schema = spec.get("inputSchema")
+        schema = raw_schema if isinstance(raw_schema, dict) else {}
         if not (schema.get("required") or []):
             return name, ""
     if by_name:

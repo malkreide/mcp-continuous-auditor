@@ -33,7 +33,10 @@ jobs:
       # Templates) in diesem Job laeuft statt in tests.yml. Ungepinnt wie
       # dort: Es wird zum Parsen benutzt, nicht zum Formatieren — ein
       # Upstream-Release verschiebt hier kein Urteil.
-      - name: Install pinned Ruff
+      #
+      # The same file pins mypy and the stubs check 8 needs; check 8 holds the
+      # running mypy against that pin, as check 2 does for Ruff.
+      - name: Install pinned linters
         run: pip install -r requirements-lint.txt pyyaml
 
       # ONE COMMAND INSTEAD OF FIVE STEPS.
@@ -41,7 +44,8 @@ jobs:
       # The gates of this job are now numbered checks under `scripts/checks/`:
       # 1 pin sync, 2 the running Ruff, 3 `ruff check` over root and every
       # subproject, 4 the same for `ruff format --check`, 5 the width
-      # stability of the portfolio scripts. The order lives in the number, not
+      # stability of the portfolio scripts; since then 6 and 7, and 8 runs mypy
+      # over scripts/ (scripts/checks/typecheck.py). The order lives in the number, not
       # in the order of `run:` lines — a lint finding produced by an unpinned
       # Ruff is worthless.
       #

@@ -601,8 +601,8 @@ def load_symbol(
             return None, f"{extra_path} (declared in `also`) could not be read: {exc}"
         except SyntaxError as exc:
             return None, f"{extra_path} (declared in `also`) is not parseable: {exc}"
-        for name, node in _named_functions(extra_tree).items():
-            extra.setdefault(name, node)
+        for name, function in _named_functions(extra_tree).items():
+            extra.setdefault(name, function)
     node: ast.AST = tree
     for part in symbol.split("."):
         found = _child(node, part)
@@ -1146,10 +1146,11 @@ def _compare_declared(report: Report, template: Template) -> None:
     manifest is written on.
     """
     read = [s for s in template.sites if s.unit is not None]
+    # `run` skips a template whose unit it could not read.
+    assert template.unit is not None
     for prop in template.properties:
-        # strict: `template.unit` is not None — `run` skips the template otherwise.
         reference_holds = holds(prop, template.unit)
-        satisfying = [s for s in read if holds(prop, s.unit)]
+        satisfying = [s for s in read if s.unit is not None and holds(prop, s.unit)]
         if not reference_holds:
             if not read:
                 standing = (
@@ -1219,9 +1220,10 @@ def _compare_unanimity(
         )
         return
 
-    # strict: `template.unit` is not None — `run` skips the template otherwise.
+    # `run` skips a template whose unit it could not read.
+    assert template.unit is not None
     reference = template.unit.facts()
-    site_facts = [s.unit.facts() for s in read]
+    site_facts = [s.unit.facts() for s in read if s.unit is not None]
     everywhere = frozenset.intersection(*site_facts)
     anywhere = frozenset().union(*site_facts)
 

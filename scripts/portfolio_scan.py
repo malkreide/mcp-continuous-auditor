@@ -460,7 +460,8 @@ def _read_pyproject(root: Path) -> dict[str, Any]:
 def pred_manifest(ctx: Ctx) -> Cell:
     """Does the target have a readable root manifest naming itself?"""
     py = _read_pyproject(ctx.root)
-    project = py.get("project") if isinstance(py.get("project"), dict) else {}
+    raw_project = py.get("project")
+    project = raw_project if isinstance(raw_project, dict) else {}
     name = str(project.get("name") or "")
     version = str(project.get("version") or "")
     if name and version:
@@ -502,7 +503,8 @@ def pred_sdk_major(ctx: Ctx) -> Cell:
     is the question actually being asked when a portfolio is mid-migration.
     """
     py = _read_pyproject(ctx.root)
-    project = py.get("project") if isinstance(py.get("project"), dict) else {}
+    raw_project = py.get("project")
+    project = raw_project if isinstance(raw_project, dict) else {}
     deps: list[str] = []
     for dep in project.get("dependencies") or []:
         deps.append(str(dep))
@@ -545,7 +547,8 @@ _UPPER_BOUND_RE = re.compile(r"(?:<=?|==|~=)\s*\d")
 def _sdk_dep(ctx: Ctx) -> tuple[str, str] | None:
     """(distribution, specifier) of the MCP SDK this target declares, or None."""
     py = _read_pyproject(ctx.root)
-    project = py.get("project") if isinstance(py.get("project"), dict) else {}
+    raw_project = py.get("project")
+    project = raw_project if isinstance(raw_project, dict) else {}
     deps: list[str] = [str(d) for d in (project.get("dependencies") or [])]
     optional = project.get("optional-dependencies")
     if isinstance(optional, dict):

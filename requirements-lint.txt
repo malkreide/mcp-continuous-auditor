@@ -1,4 +1,11 @@
-# The single source of the Ruff pin. lint.yml and tests.yml install from here
-# with `pip install -r`; `rev:` in .pre-commit-config.yaml must name the same
-# version. scripts/check_ruff_pin.py holds all of it together.
+# The single source of the lint pins. lint.yml and tests.yml install from here
+# with `pip install -r`.
+#
+# Ruff: `rev:` in .pre-commit-config.yaml must name the same version;
+# scripts/check_ruff_pin.py holds all of it together (checks 1 and 2).
 ruff==0.16.9
+# mypy and the stubs it needs for scripts/ (check 8, scripts/checks/typecheck.py).
+# The stubs are pinned too: a new stub release can change the verdict on
+# untouched code as much as a new mypy can.
+mypy==2.4.1
+types-PyYAML==6.0.12.20261206

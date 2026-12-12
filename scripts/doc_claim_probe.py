@@ -303,7 +303,7 @@ def paragraphs(text: str) -> list[tuple[int, str]]:
     between.
     """
     out: list[tuple[int, str]] = []
-    start, buf = 1, []
+    start, buf = 1, list[str]()
     for lineno, line in enumerate(text.splitlines(), 1):
         if line.strip():
             if not buf:
