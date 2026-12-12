@@ -35,7 +35,16 @@ def _resolve(env_overrides: dict[str, str]) -> subprocess.CompletedProcess:
     )
 
 
-@unittest.skipUnless(HELPER.exists(), "egress interlock helper missing")
+class TheScriptUnderTestIsCommitted(unittest.TestCase):
+    """Asserted, not skipped on. The class below used to skip when this file was
+    missing, so a rename would have turned its tests into quiet passes (B5 in
+    docs/reviews/2026-12-05-ops-005-selbstaudit.md). A file missing from this
+    repository is a finding, not a reason to skip."""
+
+    def test_the_script_exists(self) -> None:
+        self.assertTrue(HELPER.is_file(), f"{HELPER.relative_to(REPO)} is missing")
+
+
 class EgressInterlockTest(unittest.TestCase):
     def test_refuses_to_boot_without_allowlist(self) -> None:
         # Default EGRESS_ALLOWLIST=on, table absent -> refuse (non-zero).

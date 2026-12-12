@@ -22,9 +22,17 @@ REPO = Path(__file__).resolve().parents[1]
 CYCLE = REPO / "deploy" / "microvm" / "run-audit-cycle.sh"
 
 
-@unittest.skipUnless(
-    CYCLE.exists() and shutil.which("bash"), "cycle script or bash missing"
-)
+class TheScriptUnderTestIsCommitted(unittest.TestCase):
+    """Asserted, not skipped on. The class below used to skip when this file was
+    missing, so a rename would have turned its tests into quiet passes (B5 in
+    docs/reviews/2026-12-05-ops-005-selbstaudit.md). A file missing from this
+    repository is a finding; only a tool missing on the host still skips."""
+
+    def test_the_script_exists(self) -> None:
+        self.assertTrue(CYCLE.is_file(), f"{CYCLE.relative_to(REPO)} is missing")
+
+
+@unittest.skipUnless(shutil.which("bash"), "bash missing")
 class AuditCycleTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
