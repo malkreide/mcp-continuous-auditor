@@ -166,7 +166,7 @@ Ebenfalls **nicht geprüft**:
 | B2 | Derselbe Standard in `validate.sh`, ausserhalb der Suchfläche des Checks | `scripts/validate.sh:9` | behoben (`394285b`), Rückfall auf den versionierten Namen bleibt; beide Wege gefahren |
 | B3 | Kein Test erzwingt Modus 5 auf dem Runner. `lint.yml` und `tests.yml` setzen für die Gates `PYTHONUTF8=1`, damit wäre ein Abbruch unter cp1252 in der CI unsichtbar | — | behoben (`bd5db05`): `tests/test_gates_cp1252.py` mit eingebauter Gegenprobe; von Hand gegen einen Pfeil in `check_ruff_pin.py` gehalten: rot, mit `->` grün |
 | B4 | Die Demo `examples/worker-tdd-demo` nennt sich «runnable» und belegt im README `1 passed` und mypy `strict` grün. Kein Workflow führt pytest oder mypy dort aus, die Abhängigkeiten sind offen (`fastmcp>=2.0`). Heute gemessen grün: pytest 1 passed, mypy ohne Befund, mit fastmcp 4.2.7 und mypy 2.4.1 | `examples/worker-tdd-demo/` | **offen, Entscheid** |
-| B5 | Das Skip-Gate aus `tests.yml` erkennt nur «not installed». Vier Testklassen skippen, wenn ein Skript des Repos fehlt (`test_audit_cycle`, `test_broker_pipeline`, `test_egress_interlock`, `test_improve_loop`: «… missing»). Ein umbenanntes Skript liesse seine Tests still verschwinden. Dazu ein Abhängigkeits-Skip mit anderem Wortlaut (`test_portfolio_scan.py:126`). Heute löst keiner davon aus | `tests.yml`, vier Testmodule | **offen, Entscheid** |
+| B5 | Das Skip-Gate aus `tests.yml` erkennt nur «not installed». Vier Testklassen skippen, wenn ein Skript des Repos fehlt (`test_audit_cycle`, `test_broker_pipeline`, `test_egress_interlock`, `test_improve_loop`: «… missing»). Ein umbenanntes Skript liesse seine Tests still verschwinden. Dazu ein Abhängigkeits-Skip mit anderem Wortlaut (`test_portfolio_scan.py:126`). Heute löst keiner davon aus | `tests.yml`, vier Testmodule | behoben am 2026-12-12 (`18a325b`, `6a41e77`): Jedes Modul prüft sein Skript in einem eigenen Test, die Skips nennen nur noch Werkzeuge, der PyYAML-Skip sagt «not installed». Gegenprobe: Mit umbenanntem Skript meldete `main` «OK (skipped)», jetzt sind die Tests rot. Ohne PyYAML zählt das Gate 40 statt 39 Skips. Dazu ein Wächter-Test (`8ef8c6c`, `tests/test_skip_conditions.py`), der gegen `main` genau diese vier Klassen meldet |
 | B6 | Rotes Lint-Gate bricht unter cp1252 an Ruffs zitierter Quelltextzeile ab: rot aus dem falschen Grund, weitere Befunde fehlen | `scripts/checks/__main__.py` | behoben (`b1de146`): stdout mit `backslashreplace`, Regressionstest mit zwei Befunden; ohne den Fix rot |
 | K1 | Erfolgsmeldung mit U+2192. Kandidat, kein Befund, weil das Skript nur auf dem Linux-Runner läuft | `scripts/telegram_intake.py:400` | behoben (`95a9f49`) |
 
@@ -183,7 +183,9 @@ antritt.
 **prüfen statt skippen** (Skip nur noch für fehlende Werkzeuge wie `bash`),
 oder das Gate umkehren: jeder Skip ausserhalb einer Liste erlaubter Gründe ist
 rot. Empfehlung: das Erste. Es ist kleiner, und es trennt «Werkzeug fehlt auf
-diesem Rechner» sauber von «Gegenstand fehlt im Repo».
+diesem Rechner» sauber von «Gegenstand fehlt im Repo». **Entschieden am
+2026-12-12:** das Erste, umgesetzt wie in der Tabelle vermerkt. Das Gate in
+`tests.yml` bleibt unverändert.
 
 ---
 
