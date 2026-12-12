@@ -26,7 +26,7 @@ turning red — which is why `test_registry_covers_every_module` compares two
 TEXTS rather than asking the registry at runtime.
 """
 
-from . import hygiene, ruff_gate, toolchain, workflows
+from . import hygiene, ruff_gate, toolchain, typecheck, workflows
 from ._core import (
     Check,
     CheckFailed,
@@ -50,5 +50,6 @@ __all__ = [
     "run",
     "run_all",
     "toolchain",
+    "typecheck",
     "workflows",
 ]

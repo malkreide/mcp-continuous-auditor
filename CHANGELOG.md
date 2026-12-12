@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — mypy over `scripts/`, as check 8
+
+`ci.yml.template` demands `mypy` of every target. This repository did not run
+it on its own scripts. That was the one gap `.github/dogfood.yml` declared,
+and the entry now reads `mirrored`.
+
+* **Check 8 (`scripts/checks/typecheck.py`)** runs mypy over `scripts/` inside
+  `bash scripts/validate.sh`, so in `lint.yml`. It takes two invocations,
+  because `scripts/` has two import models. The scripts import their siblings
+  by bare name, which mypy only resolves with `MYPYPATH=scripts`; without it,
+  31 `import-not-found`. The package `scripts.checks` imports relatively, and
+  with `MYPYPATH` set mypy finds `check_ruff_pin` twice and stops. So the
+  package run drops a `MYPYPATH` from the caller's environment, and it follows
+  the scripts it reaches silently instead of reporting them twice. The cache
+  goes to a temporary directory: `test_gates_cp1252` holds that a gate writes
+  nothing.
+* **Pinned like Ruff.** `requirements-lint.txt` now also pins `mypy==2.4.1` and
+  `types-PyYAML==6.0.12.20261206`. Check 8 holds the running mypy against the
+  pin before it runs, and a missing mypy, a missing or doubled pin, a missing
+  `mypy.ini` or an empty `scripts/` are findings, not skips. Both workflows
+  already install from that file. The `lint.yml` step is now called «Install
+  pinned linters».
+* **`mypy.ini`**: `check_untyped_defs`, `warn_unused_ignores`,
+  `warn_redundant_casts`, Python 3.11. `mcp` and `fastmcp` are not followed.
+  `tests.yml` installs them and `lint.yml` does not, so following them would
+  make the verdict depend on the job: measured, two `import-not-found` in
+  `lint.yml` and none in `tests.yml`.
+* **The first run found nineteen errors, none of them a bug at runtime.** They
+  were narrowing mypy could not follow: a key read twice
+  (`x.get(k) if isinstance(x.get(k), dict)`), a name reused for a second type,
+  an invariant written as a comment. Fixed in eight scripts without changing
+  behaviour; `budget_guard` returns 0 for a missing total explicitly instead
+  of through a caught `TypeError`.
+* **`tests/test_typecheck_gate.py`** (29 tests) covers the verdicts and both
+  argvs as values. It also runs the real check against a fixture tree that
+  reproduces both import models, including the path by which `check_ruff_pin`
+  is found twice. Four mutations each turn it red: the caller's `MYPYPATH`
+  kept, the scripts run without `MYPYPATH`, the package run following loudly,
+  the cache in the tree. Without mypy, that class skips as "not installed",
+  which the skip gate in `tests.yml` fails.
+
+Not covered: `tests/`, `schemas/` and `promptfoo/providers` are not
+type-checked, and mypy reports errors there today. Not enabled: `--strict`,
+which reports 69 errors in 19 scripts, mostly missing type arguments and
+untyped calls.
+
 ### Added — CI runs the worker TDD demo's mypy and pytest, from a lockfile
 
 Finding B4 of the `OPS-005` self-audit. `examples/worker-tdd-demo` is the

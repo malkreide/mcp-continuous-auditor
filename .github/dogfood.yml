@@ -67,17 +67,21 @@ steps:
       does not demand". It does now.
 
   "ci.yml.template::verify::Type-check":
-    status: gap
+    status: mirrored
+    by: "lint.yml::ruff::All gates (scripts/checks)"
     note: >-
-      `mypy` is demanded of every target and is not run here, although it would
-      apply: scripts/ carries 378 annotated function signatures and 22 modules
-      opt into `from __future__ import annotations`. Introducing it is a real
-      decision with real work behind it — this entry exists so the decision is
-      visible instead of absent.
+      Check 8 (scripts/checks/typecheck.py) runs mypy over scripts/ at the
+      version pinned in requirements-lint.txt, with mypy.ini. Two invocations
+      rather than the template's one `mypy .`, because scripts/ has two import
+      models — scripts that import their siblings by bare name, and the
+      `scripts.checks` package; the module docstring has the measurements. The
+      first run found nineteen errors, none a bug at runtime.
 
-      `tests.yml::worker-tdd-demo` runs strict mypy since finding B4 of the
-      OPS-005 self-audit, but over examples/worker-tdd-demo only. It does not
-      close this gap, which is about scripts/.
+      The scope is scripts/, where this entry located the gap. tests/, schemas/
+      and promptfoo/providers are not type-checked; a run over them reports
+      errors today. Until this entry was mirrored it read `gap`, and
+      `tests.yml::worker-tdd-demo` (strict mypy over examples/worker-tdd-demo,
+      since B4 of the OPS-005 self-audit) did not close it.
 
   "ci.yml.template::verify::Test":
     status: mirrored

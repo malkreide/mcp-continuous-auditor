@@ -49,6 +49,8 @@ jobs:
       #   fastmcp → tests/test_smoke_target.py (drives its own smoke_server fixture)
       #   httpx   → tests/fixtures/smoke_server.py
       #   ruff    → tests/test_format_gate.py (runs both gates against fixtures)
+      #   mypy    → tests/test_typecheck_gate.py (runs check 8 against a fixture
+      #             tree); with its stubs, also from requirements-lint.txt
       #
       # Ruff comes from requirements-lint.txt, the same file lint.yml reads —
       # scripts/check_ruff_pin.py fails if this line pins a version of its own.
