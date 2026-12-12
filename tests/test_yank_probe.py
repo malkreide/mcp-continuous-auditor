@@ -70,6 +70,9 @@ def simple_payload(
     versions = []
     for entry in SIMPLE["files"]:
         version = sp.version_from_filename(entry["filename"], DIST)
+        assert version is not None, (
+            f"fixture filename does not parse: {entry['filename']}"
+        )
         if only is not None and version not in only:
             continue
         files.append({**entry, "yanked": yanked.get(version, False)})
@@ -401,6 +404,8 @@ class MetadataParserTest(unittest.TestCase):
 
     def test_extras_and_markers_survive_the_round_trip(self) -> None:
         req = yp.parse_requirement('mcp[cli]>=1.28.1 ; python_version < "3.13"')
+        if req is None:
+            self.fail("the requirement did not parse")
         self.assertEqual((req.key, req.extras), ("mcp", "cli"))
         self.assertTrue(req.conditional)
 

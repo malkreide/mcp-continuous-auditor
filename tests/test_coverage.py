@@ -112,6 +112,7 @@ class ManifestValidationTest(unittest.TestCase):
         self.assertIn("pypi_dist", str(cm.exception))
 
     def test_a_value_that_is_neither_name_nor_null_is_refused(self) -> None:
+        bad: object
         for bad in ("", "   ", 42, []):
             with self.subTest(value=bad), self.assertRaises(SystemExit):
                 cov.read_manifest(

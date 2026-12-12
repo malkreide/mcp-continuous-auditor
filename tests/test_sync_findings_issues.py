@@ -197,7 +197,8 @@ class ClassTableTest(unittest.TestCase):
             Path(__file__).resolve().parents[1] / "scripts" / "nightly_audit_report.py"
         ).read_text(encoding="utf-8")
         match = re.search(r"\n    green = not \(\n(.*?)\n    \)", source, re.S)
-        self.assertIsNotNone(match, "could not locate the `green = not (...)` block")
+        if match is None:
+            self.fail("could not locate the `green = not (...)` block")
         keys = set(re.findall(r"\b([a-z_]+)\b", match.group(1))) - {"or", "not"}
         # `hard_fail` is the outcome above `findings`, routed by the flow rather
         # than by a label — it is announced, never ticketed.
@@ -296,12 +297,20 @@ class SyncTest(unittest.TestCase):
             self.calls.append(("GET", f"issues?labels={label}", None))
             return self.open_issues
 
-        sfi._req = fake_req  # type: ignore[assignment]
-        sfi._open_issues = fake_open  # type: ignore[assignment]
+        sfi._req = fake_req
+        sfi._open_issues = fake_open
 
     def tearDown(self) -> None:
-        sfi._req = self._real_req  # type: ignore[assignment]
-        sfi._open_issues = self._real_open  # type: ignore[assignment]
+        sfi._req = self._real_req
+        sfi._open_issues = self._real_open
+
+    def _body(self, index: int) -> dict:
+        """The JSON body of one recorded call. A call that sent none fails here
+        instead of as a `TypeError` on the subscript."""
+        body = self.calls[index][2]
+        if body is None:
+            self.fail(f"call {index} sent no body: {self.calls[index][:2]}")
+        return body
 
     def _cls(self, state: str, label: str = "redteam") -> dict[str, str]:
         return {
@@ -337,7 +346,7 @@ class SyncTest(unittest.TestCase):
     def test_clear_explains_itself_before_closing(self) -> None:
         self.open_issues = self._tracked()
         sfi.sync("o/r", self._cls(sfi.CLEAR), "body", "tok", dry_run=False)
-        comment = self.calls[-2][2]["body"]
+        comment = self._body(-2)["body"]
         self.assertIn("closing", comment)
 
     def test_clear_with_nothing_open_writes_nothing(self) -> None:
@@ -349,7 +358,7 @@ class SyncTest(unittest.TestCase):
     def test_finding_opens_with_the_marker_in_the_body(self) -> None:
         self.open_issues = []
         sfi.sync("o/r", self._cls(sfi.FINDING), "body", "tok", dry_run=False)
-        created = self.calls[-1][2]
+        created = self._body(-1)
         # Without the marker the next nightly cannot find this issue and opens a
         # second one, every night.
         self.assertIn(sfi._marker("redteam"), created["body"])

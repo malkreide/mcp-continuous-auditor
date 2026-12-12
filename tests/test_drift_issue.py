@@ -282,10 +282,18 @@ class ExecuteTest(unittest.TestCase):
             self.calls.append((method, url, body))
             return {"number": 99}
 
-        di._req = fake  # type: ignore[assignment]
+        di._req = fake
 
     def tearDown(self) -> None:
-        di._req = self._real  # type: ignore[assignment]
+        di._req = self._real
+
+    def _body(self, index: int) -> dict:
+        """The JSON body of one recorded call. A call that sent none fails here
+        instead of as a `TypeError` on the subscript."""
+        body = self.calls[index][2]
+        if body is None:
+            self.fail(f"call {index} sent no body: {self.calls[index][:2]}")
+        return body
 
     def _kw(self) -> dict:
         return {
@@ -303,7 +311,7 @@ class ExecuteTest(unittest.TestCase):
 
     def test_create_posts_the_marker_into_the_body(self) -> None:
         di.execute("create", None, **self._kw())
-        _method, _url, body = self.calls[0]
+        body = self._body(0)
         # Without the marker in the body the next run cannot find this issue and
         # opens a second one every week.
         self.assertIn("<!-- m -->", body["body"])
@@ -312,11 +320,11 @@ class ExecuteTest(unittest.TestCase):
         di.execute("close", 12, **self._kw())
         methods = [c[0] for c in self.calls]
         self.assertEqual(methods, ["POST", "PATCH"])
-        self.assertEqual(self.calls[1][2]["state"], "closed")
+        self.assertEqual(self._body(1)["state"], "closed")
 
     def test_close_names_a_reason(self) -> None:
         di.execute("close", 12, **self._kw())
-        self.assertEqual(self.calls[1][2]["state_reason"], "completed")
+        self.assertEqual(self._body(1)["state_reason"], "completed")
 
     def test_an_unrecognised_action_raises(self) -> None:
         with self.assertRaises(ValueError):

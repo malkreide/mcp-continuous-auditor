@@ -26,6 +26,7 @@ import textwrap
 import time
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -600,6 +601,10 @@ class FastMCPBootTest(unittest.TestCase):
     """The stdlib fixtures prove the probe's logic; this proves it against a real
     FastMCP server, so a change in the SDK's startup or transport handling shows up
     here rather than in a target repo at 03:00."""
+
+    env: ClassVar[dict[str, str]]
+    plan_stdio: ClassVar[tbp.LaunchPlan]
+    plan_http: ClassVar[tbp.LaunchPlan]
 
     @classmethod
     def setUpClass(cls) -> None:

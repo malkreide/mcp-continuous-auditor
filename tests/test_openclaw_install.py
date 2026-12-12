@@ -39,6 +39,7 @@ class OpenClawInstallTest(unittest.TestCase):
         self.calls = self.path / "calls.jsonl"
 
     def run_installer(self, **extra):
+        assert BASH is not None  # the class skips without bash
         env = {
             **os.environ,
             "PATH": str(self.path) + os.pathsep + os.environ["PATH"],

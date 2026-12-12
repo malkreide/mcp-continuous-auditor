@@ -29,6 +29,7 @@ FENCED = "## SQL-Ergebnis\n\n```json\n{rows}\n```"
 
 
 def _call(fn: str, output: str, context: dict) -> dict:
+    assert NODE is not None  # every caller sits in a class that skips without node
     script = (
         f"const c = require({json.dumps(str(CONTRACT))});"
         f"process.stdout.write(JSON.stringify(c[{json.dumps(fn)}]("

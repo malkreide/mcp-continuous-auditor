@@ -282,7 +282,7 @@ class ReadIndexTest(unittest.TestCase):
         self.calls: list[str] = []
 
     def tearDown(self) -> None:
-        sp._get = self._orig  # type: ignore[assignment]
+        sp._get = self._orig
 
     def _serve(self, simple, json_api) -> None:
         def fake(url: str, timeout: float, accept: str | None = None):
@@ -295,7 +295,7 @@ class ReadIndexTest(unittest.TestCase):
                 return None, "not_published", "not on PyPI (HTTP 404)"
             return served, "ok", ""
 
-        sp._get = fake  # type: ignore[assignment]
+        sp._get = fake
 
     def _simple(self, versions, yanked=()):
         return {
@@ -388,7 +388,7 @@ class ReadIndexTest(unittest.TestCase):
             asked.append(url)
             return self._simple(["0.6.0"]), "ok", ""
 
-        sp._get = fake  # type: ignore[assignment]
+        sp._get = fake
         self._read("https://pypi.example.com/simple")
         self.assertEqual(len(asked), 1)
         self.assertTrue(

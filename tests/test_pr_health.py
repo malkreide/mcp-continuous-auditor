@@ -18,6 +18,7 @@ import os
 import sys
 import tempfile
 import unittest
+from email.message import Message
 from pathlib import Path
 from typing import ClassVar
 
@@ -36,7 +37,7 @@ def _pr(**over: object) -> dict:
 
 
 def _manifest(**over: object) -> Path:
-    base = {
+    base: dict[str, object] = {
         "repositories": [
             {
                 "id": "a-mcp",
@@ -310,8 +311,11 @@ class RetryTest(unittest.TestCase):
         return calls
 
     def _http_error(self, code: int, headers: dict[str, str] | None = None):  # noqa: ANN202
+        hdrs = Message()  # what urllib attaches, case-insensitive like the real one
+        for name, value in (headers or {}).items():
+            hdrs[name] = value
         return ph.urllib.error.HTTPError(
-            "https://api.github.com/x", code, "err", headers or {}, None
+            "https://api.github.com/x", code, "err", hdrs, None
         )
 
     def test_a_dropped_connection_is_asked_again(self) -> None:

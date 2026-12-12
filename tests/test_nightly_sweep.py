@@ -25,6 +25,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "nightly-audit.sh"
@@ -61,6 +62,8 @@ def _repo(name: str, *, archived: bool = False) -> dict:
     shutil.which("bash") and shutil.which("timeout"), "bash or timeout missing"
 )
 class SweepTest(unittest.TestCase):
+    body: ClassVar[str]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.body = _extract_function(

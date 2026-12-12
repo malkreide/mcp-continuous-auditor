@@ -442,9 +442,9 @@ class EntrypointListingTest(unittest.TestCase):
     der Sonde. Die schlimmere Richtung von «nicht hingesehen = nichts da».
     """
 
-    def _smoke(self, payload: dict) -> object:
+    def _smoke(self, payload: dict) -> pp.Smoke:
         orig = pp._run
-        pp._run = lambda *a, **k: payload  # type: ignore[assignment]
+        pp._run = lambda *a, **k: payload
         self.addCleanup(lambda: setattr(pp, "_run", orig))
         env = Path(tempfile.mkdtemp(prefix="entrypoints-"))
         (env / "bin").mkdir()
@@ -702,6 +702,7 @@ class ManifestTest(unittest.TestCase):
             pp.read_manifest(self._manifest([{"id": "a-mcp", "dist_name": "a-mcp"}]))
 
     def test_a_pypi_dist_that_is_neither_name_nor_null_is_refused(self) -> None:
+        bad: object
         for bad in ("", "   ", 42, []):
             with self.subTest(value=bad), self.assertRaises(SystemExit):
                 pp.read_manifest(self._manifest([{"id": "a-mcp", "pypi_dist": bad}]))

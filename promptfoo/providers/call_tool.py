@@ -404,5 +404,6 @@ async def _invoke(
                 return await _list(client, listing), requests
             if resource:
                 return _resource_to_json(await client.read_resource(resource)), requests
+            assert tool is not None  # call_api refuses a call naming none of the three
             await _check_args(client, tool, args)
             return _result_to_json(await client.call_tool(tool, args)), requests

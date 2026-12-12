@@ -146,11 +146,11 @@ class stub_index:
 
     def __enter__(self):
         self._orig = rg._get
-        rg._get = self._get  # type: ignore[assignment]
+        rg._get = self._get
         return self
 
     def __exit__(self, *exc):
-        rg._get = self._orig  # type: ignore[assignment]
+        rg._get = self._orig
         return False
 
 
@@ -191,9 +191,15 @@ class ReleaseKeyTest(unittest.TestCase):
         self.assertEqual(rg.release_key("1.2.3"), (1, 2, 3))
         self.assertEqual(rg.release_key("v0.6.0"), (0, 6, 0))
 
+    def _key(self, version: str) -> tuple[int, ...]:
+        key = rg.release_key(version)
+        if key is None:
+            self.fail(f"{version} does not parse")
+        return key
+
     def test_orders_correctly(self):
-        self.assertGreater(rg.release_key("0.6.0"), rg.release_key("0.5.0"))
-        self.assertGreater(rg.release_key("1.0"), rg.release_key("0.99.99"))
+        self.assertGreater(self._key("0.6.0"), self._key("0.5.0"))
+        self.assertGreater(self._key("1.0"), self._key("0.99.99"))
 
     def test_unparseable_is_none_not_a_guess(self):
         self.assertIsNone(rg.release_key("not-a-version"))
@@ -482,11 +488,11 @@ class NoTagsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d))
             orig = rg.release_tags
-            rg.release_tags = lambda root: None  # type: ignore[assignment]
+            rg.release_tags = lambda root: None
             try:
                 report = probe_metadata(repo, max_age_days=7, offline=True, timeout=1)
             finally:
-                rg.release_tags = orig  # type: ignore[assignment]
+                rg.release_tags = orig
             self.assertIsNone(report.tags)
             self.assertIn("cannot be concluded", rg.render(report))
 
@@ -748,11 +754,11 @@ class SimpleHtmlTest(unittest.TestCase):
             def __exit__(self, *exc):
                 return False
 
-        urllib.request.urlopen = lambda *a, **k: FakeResponse()  # type: ignore[assignment]
+        urllib.request.urlopen = lambda *a, **k: FakeResponse()
         try:
             return rg.fetch_simple("demo-mcp", timeout=1)
         finally:
-            urllib.request.urlopen = orig  # type: ignore[assignment]
+            urllib.request.urlopen = orig
 
     def test_versions_are_derived_when_html_offers_no_versions_key(self):
         """PEP 700's `versions` is JSON-only. An empty list must not read as
@@ -883,7 +889,7 @@ class CustomIndexTest(unittest.TestCase):
             repo = make_repo(Path(d), version="0.6.0")
             run(repo, "git", "tag", "v0.6.0")
             orig = rg._get
-            rg._get = lambda url, timeout, accept=None: (  # type: ignore[assignment]
+            rg._get = lambda url, timeout, accept=None: (
                 rg._parse_simple_html(html),
                 "ok",
                 "",
@@ -893,7 +899,7 @@ class CustomIndexTest(unittest.TestCase):
                     repo, 7, False, 1, index_url="http://localhost:8099"
                 )
             finally:
-                rg._get = orig  # type: ignore[assignment]
+                rg._get = orig
 
         codes = {f.code: f for f in report.findings}
         self.assertIn("RELEASE_YANKED", codes)

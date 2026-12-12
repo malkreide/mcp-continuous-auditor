@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+from email.message import Message
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -187,7 +188,7 @@ class LiveProbeVerdictTest(_LiveProbeRun):
     """
 
     def _fails(self, probe):
-        raise urllib.error.HTTPError(probe["url"], 409, "Conflict", None, None)
+        raise urllib.error.HTTPError(probe["url"], 409, "Conflict", Message(), None)
 
     def test_a_failed_fetch_writes_no_verdict(self):
         report, out = self._run({}, {}, fetch=self._fails)

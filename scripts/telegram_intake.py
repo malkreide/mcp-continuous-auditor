@@ -60,7 +60,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -310,9 +310,16 @@ def handle_audit_request(args: str, sender_id: str) -> str:
     )
 
 
-def process_update(
-    update: dict[str, Any], client: TelegramClient, allowed: set[str]
-) -> str:
+class Replier(Protocol):
+    """What `process_update` needs of a client: a way to answer. The tests pass
+    a recording stand-in that has no network layer to share with the real one."""
+
+    def send_message(
+        self, chat_id: int | str, text: str, reply_to: int | None = None
+    ) -> None: ...
+
+
+def process_update(update: dict[str, Any], client: Replier, allowed: set[str]) -> str:
     """Process one update; returns a log line. Replies happen inside."""
     message = update.get("message")
     if not message:

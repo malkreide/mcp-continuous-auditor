@@ -85,6 +85,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -206,7 +207,7 @@ _TIMEOUT = 30.0
 
 # Bound at module level so a test can replace it and not actually wait. The same
 # shape the portfolio's own backoff helpers use (`_sleep = asyncio.sleep`).
-_sleep = time.sleep
+_sleep: Callable[[float], None] = time.sleep
 
 
 def _retry_after(e: urllib.error.HTTPError) -> float | None:
