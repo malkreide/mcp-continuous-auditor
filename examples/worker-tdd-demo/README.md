@@ -26,6 +26,12 @@ cd examples/worker-tdd-demo
 uv sync --extra dev          # fastmcp, httpx, pytest, pytest-asyncio, ruff, mypy
 ```
 
+Every version comes from the committed `uv.lock`, Ruff at the same version the
+repository pins in `requirements-lint.txt`. The GREEN state below is not only
+a record: the `worker-tdd-demo` job in `.github/workflows/tests.yml` re-runs
+`mypy` and `pytest` from that lock on every push and pull request, with
+`--locked`, so a dependency change without a fresh `uv lock` fails there.
+
 ### 1. RED — write the async test first, watch it fail for the right reason
 
 The test exists before the tool. With only `health` on the server:
