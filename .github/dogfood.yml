@@ -75,6 +75,10 @@ steps:
       decision with real work behind it — this entry exists so the decision is
       visible instead of absent.
 
+      `tests.yml::worker-tdd-demo` runs strict mypy since finding B4 of the
+      OPS-005 self-audit, but over examples/worker-tdd-demo only. It does not
+      close this gap, which is about scripts/.
+
   "ci.yml.template::verify::Test":
     status: mirrored
     by: "tests.yml::unittest::Unit tests, with no dependency-driven skips tolerated"

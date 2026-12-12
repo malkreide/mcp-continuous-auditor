@@ -8,6 +8,9 @@
 #
 # stdlib `unittest` only. The optional dependencies installed below do not make
 # the suite run — they make three test classes stop skipping. See the gate.
+#
+# A second job, `worker-tdd-demo`, re-runs the demo's own mypy and pytest from
+# its lockfile.
 
 name: tests
 
@@ -96,4 +99,39 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: python scripts/dogfood_gate.py
+
+  # examples/worker-tdd-demo is the reference for the Worker write protocol, and
+  # its README records `1 passed` and strict mypy as green. Nothing ran either
+  # until finding B4 of docs/reviews/2026-12-05-ops-005-selbstaudit.md: a record
+  # nobody re-runs is the kind of claim this repository exists to challenge.
+  #
+  # Every version comes from the demo's own uv.lock, and uv itself is pinned, so
+  # this job moves only when the demo or its lock does. `--locked` makes a
+  # pyproject.toml edit without a fresh `uv lock` red instead of re-resolving.
+  # Ruff is not run here: check 3 of `lint.yml` already lints every subproject
+  # with the repository's own pin, which the demo's lock repeats.
+  worker-tdd-demo:
+    name: worker-tdd-demo (mypy + pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: examples/worker-tdd-demo
+    env:
+      # The demo's floor, and the version its mypy config checks against.
+      UV_PYTHON: "3.11"
+    steps:
+      - uses: actions/checkout@v7
+      # Same action and version as ci.yml.template; see the note there on why
+      # setup-uv is pinned exactly.
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.11.32"
+      - name: Sync the locked environment
+        run: uv sync --locked --extra dev
+      - name: Type-check (mypy, strict)
+        run: uv run --locked mypy
+      - name: Test
+        run: uv run --locked pytest -q
 
