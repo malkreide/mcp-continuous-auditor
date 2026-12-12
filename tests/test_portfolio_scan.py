@@ -123,8 +123,11 @@ class TargetsFileTest(unittest.TestCase):
             else:
                 sys.modules["yaml"] = saved  # type: ignore[assignment]
 
+    # The reason says "not installed" because that is what the skip gate in
+    # tests.yml looks for. "PyYAML is absent" slipped past it (B5 in
+    # docs/reviews/2026-12-05-ops-005-selbstaudit.md).
     @unittest.skipUnless(
-        _HAVE_YAML, "PyYAML is absent, so there is nothing to compare to"
+        _HAVE_YAML, "PyYAML not installed, so there is nothing to compare to"
     )
     def test_the_stdlib_reader_agrees_with_pyyaml(self) -> None:
         # The Worker has no PyYAML, so the subset reader is what actually parses
