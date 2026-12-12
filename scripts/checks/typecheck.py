@@ -1,30 +1,43 @@
-"""mypy over `scripts/`, as check 8.
+"""mypy over every directory that carries Python, as check 8.
 
 `ci.yml.template` ships a `Type-check` step to every target repo; until this
-check, the repository that ships it did not type-check its own scripts — the
-one gap `.github/dogfood.yml` declared. The first run found nineteen errors,
-none of them a bug at runtime, all of them narrowing that mypy could not follow.
+check, the repository that ships it did not type-check its own code — the one
+gap `.github/dogfood.yml` declared. The directories are the ones check 7
+compiles (`hygiene.COMPILED`), so a directory added there cannot be parsed
+but not type-checked. The first runs found 19 errors in `scripts/` and 113
+in the rest, none of them a bug at runtime; 20 of the 113 were
+`# type: ignore` comments that silenced nothing, because no mypy run had ever
+looked at `tests/`.
 
-TWO INVOCATIONS, BECAUSE THE CODE HAS TWO IMPORT MODELS. A plain `mypy
-scripts` gets one of them wrong either way:
+TWO INVOCATIONS, BECAUSE THE CODE HAS TWO IMPORT MODELS. A plain `mypy .`
+gets one of them wrong either way:
 
-* The scripts run as `python scripts/x.py`. Python puts `scripts/` first on
-  `sys.path`, and a script imports its siblings by bare name
-  (`import probe_provenance`). mypy sees that only with `MYPYPATH=scripts`;
-  without it, it reported 31 `import-not-found` on the first run.
+* Most files run as top-level modules. A script runs as `python scripts/x.py`
+  and imports its siblings by bare name (`import probe_provenance`); a test
+  puts `scripts/` — or `schemas/`, `promptfoo/providers/` — on `sys.path` and
+  imports the same way. mypy sees that only with those directories on
+  `MYPYPATH`; without it, 31 `import-not-found` in `scripts/` alone.
 * `scripts/checks` is a package, run as `python -m scripts.checks`, with
-  relative imports (`from .. import check_ruff_pin`). With `MYPYPATH=scripts`
-  in effect, mypy finds `check_ruff_pin` twice — as itself and as
-  `scripts.check_ruff_pin` — and stops on the duplicate module.
+  relative imports (`from .. import check_ruff_pin`), and three tests import
+  it as `scripts.checks`. With `scripts` on `MYPYPATH`, mypy finds
+  `check_ruff_pin` twice — as itself and as `scripts.check_ruff_pin` — and
+  stops on the duplicate module.
 
-So the standalone scripts run with `MYPYPATH`, the package without it and with
-`--follow-imports=silent`: the scripts it reaches are checked in the first
-run, not reported twice. A `MYPYPATH` from the caller's environment is dropped
-for the package run, or it would bring the duplicate back.
+So the top-level files run with `MYPYPATH`, the package and the files that
+import it without, and with `--follow-imports=silent`: the scripts the package
+reaches are checked in the first run, not reported twice. A `MYPYPATH` from the
+caller's environment is dropped for the package run, or it would bring the
+duplicate back.
+
+WHICH FILE GOES WHERE IS READ FROM THE FILE, not from a list. A file outside
+`scripts/checks` that imports `scripts` or `scripts.<anything>` belongs to the
+package run (`imports_the_package`, parsed, not grepped). A hand-written list
+would age the day a test starts importing the package, and the run would stop
+on the duplicate module with nothing to say why.
 
 THE CACHE GOES TO A TEMPORARY DIRECTORY. `tests/test_gates_cp1252.py` runs
 this registry and holds that a gate writes nothing, a cache included. The
-price is a cold run every time — about ten seconds, measured.
+price is a cold run every time.
 
 THE VERSION IS CHECKED FIRST. A verdict from a mypy nobody pinned is worth as
 much as a lint finding from an unpinned Ruff (check 2): mypy adds error codes
@@ -38,6 +51,7 @@ as in `ruff_gate`: what can go wrong hangs on an exit code and a text.
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import subprocess
@@ -46,10 +60,15 @@ import tempfile
 from pathlib import Path
 
 from ._core import CheckFailed, register
+from .hygiene import COMPILED
 
 REQUIREMENTS = Path("requirements-lint.txt")
 CONFIG = Path("mypy.ini")
-PACKAGE = "scripts.checks"
+DIRECTORIES = COMPILED
+PACKAGE = "scripts"
+PACKAGE_DIR = "scripts/checks"
+# Marks `scripts` as a package for the package run; it holds no code of its own.
+SKIPPED = ("scripts/__init__.py",)
 
 MISSING = (
     "mypy does not run under {python} — this gate cannot run. FAIL rather "
@@ -94,19 +113,60 @@ def version_verdict(pins: list[str], output: str, returncode: int) -> tuple[bool
     return True, f"mypy {pins[0]}, as pinned"
 
 
-def standalone_files(root: Path) -> list[str]:
-    """The scripts run as `python scripts/x.py`: `scripts/*.py`, one level."""
-    return sorted(
-        p.relative_to(root).as_posix()
-        for p in (root / "scripts").glob("*.py")
-        if p.name != "__init__.py"
-    )
+def imports_the_package(source: str) -> bool:
+    """Pure: whether a module imports `scripts` or anything below it.
+
+    Absolute imports only — a relative import inside `scripts/checks` is the
+    package's own business. A file that does not parse is left to the
+    top-level run, where mypy reports the syntax error itself.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names = [node.module]
+        else:
+            continue
+        if any(n == PACKAGE or n.startswith(f"{PACKAGE}.") for n in names):
+            return True
+    return False
+
+
+def partition(root: Path) -> tuple[list[str], list[str], list[str]]:
+    """`(top-level files, package files, directories without Python)`."""
+    top: list[str] = []
+    package: list[str] = []
+    empty: list[str] = []
+    for directory in DIRECTORIES:
+        files = sorted((root / directory).rglob("*.py"))
+        if not files:
+            empty.append(directory)
+        for path in files:
+            rel = path.relative_to(root).as_posix()
+            if rel in SKIPPED:
+                continue
+            in_package = rel.startswith(f"{PACKAGE_DIR}/") or imports_the_package(
+                path.read_text(encoding="utf-8")
+            )
+            (package if in_package else top).append(rel)
+    return top, package, empty
 
 
 def invocations(
-    root: Path, files: list[str], cache: Path, environ: dict[str, str]
+    root: Path,
+    top: list[str],
+    package: list[str],
+    cache: Path,
+    environ: dict[str, str],
 ) -> list[tuple[str, list[str], dict[str, str]]]:
     """`(label, argv, env)` for the two runs — see the module docstring.
+
+    `MYPYPATH` mirrors the `sys.path` the code runs with: each directory whose
+    files a script or a test imports by bare name.
 
     The child writes UTF-8 whatever the caller's console encoding is, and the
     output is decoded as UTF-8: a message quoting a non-ASCII literal must not
@@ -115,21 +175,21 @@ def invocations(
     mypy = [sys.executable, "-m", "mypy", "--config-file", CONFIG.as_posix()]
     base = {k: v for k, v in environ.items() if k != "MYPYPATH"}
     base["PYTHONUTF8"] = "1"
+    mypypath = os.pathsep.join(str(root / d) for d in DIRECTORIES)
     return [
         (
-            f"{len(files)} standalone script(s), MYPYPATH=scripts",
-            [*mypy, "--cache-dir", str(cache / "standalone"), *files],
-            {**base, "MYPYPATH": str(root / "scripts")},
+            f"{len(top)} top-level module(s), MYPYPATH={', '.join(DIRECTORIES)}",
+            [*mypy, "--cache-dir", str(cache / "top-level"), *top],
+            {**base, "MYPYPATH": mypypath},
         ),
         (
-            f"package {PACKAGE}",
+            f"{len(package)} file(s) of or importing the package `{PACKAGE}`",
             [
                 *mypy,
                 "--follow-imports=silent",
                 "--cache-dir",
                 str(cache / "package"),
-                "-p",
-                PACKAGE,
+                *package,
             ],
             base,
         ),
@@ -153,6 +213,12 @@ def verdict(results: list[tuple[str, int, str]]) -> tuple[bool, str]:
             "\n  Missing stubs: `pip install -r requirements-lint.txt` installs "
             "the pinned ones."
         )
+    if any("found twice under different module names" in o for _, _, o in results):
+        hint += (
+            "\n  A file imports a module both by bare name and through the "
+            f"package `{PACKAGE}`. The two runs of this check keep those apart; "
+            "one file cannot do both."
+        )
     return False, "\n".join(bad) + hint
 
 
@@ -169,7 +235,7 @@ def _mypy(argv: list[str], root: Path, env: dict[str, str]) -> tuple[int, str]:
     return done.returncode, done.stdout + done.stderr
 
 
-@register(8, "mypy, at the pinned version, passes over scripts/")
+@register(8, "mypy, at the pinned version, passes over every Python directory")
 def mypy_clean(root: Path) -> str:
     source = root / REQUIREMENTS
     if not source.is_file():
@@ -179,12 +245,14 @@ def mypy_clean(root: Path) -> str:
             f"{CONFIG.as_posix()} does not exist — without it mypy runs on its "
             "defaults, and a green run would describe a different check."
         )
-    files = standalone_files(root)
-    if not files:
+    top, package, empty = partition(root)
+    if empty:
         raise CheckFailed(
-            "no scripts/*.py found — anchor gone. This check would otherwise "
-            "pass by having nothing to look at."
+            f"no Python under {', '.join(empty)} — anchor gone. This check "
+            "would otherwise pass by having nothing to look at."
         )
+    if not any(rel.startswith(f"{PACKAGE_DIR}/") for rel in package):
+        raise CheckFailed(f"no {PACKAGE_DIR}/*.py found — anchor gone.")
 
     env = {**os.environ, "PYTHONUTF8": "1"}
     code, output = _mypy([sys.executable, "-m", "mypy", "--version"], root, env)
@@ -198,7 +266,7 @@ def mypy_clean(root: Path) -> str:
         results = [
             (label, *_mypy(argv, root, run_env))
             for label, argv, run_env in invocations(
-                root, files, Path(tmp), dict(os.environ)
+                root, top, package, Path(tmp), dict(os.environ)
             )
         ]
     ok, message = verdict(results)
