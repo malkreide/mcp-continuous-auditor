@@ -232,6 +232,8 @@ def tokens_from_promptfoo(path: Path | None) -> int:
     stats = (block.get("stats") if isinstance(block, dict) else None) or {}
     usage = stats.get("tokenUsage") or {}
     total = usage.get("total")
+    if total is None:
+        return 0
     try:
         return max(0, int(total))
     except (TypeError, ValueError):

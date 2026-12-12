@@ -98,12 +98,12 @@ def _tool_payload(result: Any) -> Any:
         raise ToolCallError(text or "error result with no text")
     content = getattr(result, "content", None)
     if isinstance(content, list) and content:
-        text = getattr(content[0], "text", None)
-        if text is not None:
+        first = getattr(content[0], "text", None)
+        if first is not None:
             try:
-                return json.loads(text)
+                return json.loads(first)
             except (TypeError, ValueError):
-                return text
+                return first
     for attr in ("structured_content", "structuredContent", "data"):
         value = getattr(result, attr, None)
         if value is not None:

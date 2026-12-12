@@ -1161,6 +1161,7 @@ def probe(
         site = _site_packages(env)
         top = dist.replace("-", "_")
         for path in sorted(site.rglob("*.py")) if site else []:
+            assert site is not None  # the loop is empty without one
             rel = path.relative_to(site)
             if not str(rel).startswith(top):
                 continue

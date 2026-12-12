@@ -671,8 +671,8 @@ def probe(
                 for c in result.coercions
                 if c.guarded and c.column == column and c.func == func
             )
-            reading = next((r for r in result.readings if r.column == column), None)
-            share = f" — {reading.share:.1%} of the column" if reading else ""
+            found = next((r for r in result.readings if r.column == column), None)
+            share = f" — {found.share:.1%} of the column" if found else ""
             result.notes.append(
                 f"{NOTE_GUARDED}: {func}() on {column!r} at line(s) "
                 f"{', '.join(str(n) for n in lines)} cannot raise here"
