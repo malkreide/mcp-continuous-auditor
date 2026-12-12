@@ -33,6 +33,34 @@ only (`fastmcp>=2.0`), so the record held for whatever resolved that day.
 The dogfood gap for the template's mypy step stays open: it is about
 `scripts/`, and its entry now says that this job does not close it.
 
+### Fixed — a script missing from the repository fails its tests instead of skipping them
+
+Finding B5 of the `OPS-005` self-audit. The dependency-skip gate in
+`tests.yml` fails the run for a skip whose reason says "not installed"; every
+other skip counts as a pass. Four classes skipped when the script they drive
+was missing (`test_audit_cycle`, `test_broker_pipeline`, `test_improve_loop`,
+`test_egress_interlock`), so a renamed script would have taken its tests with
+it while CI stayed green. Measured on `main` with each script renamed: `OK
+(skipped=3/6/5/3)`.
+
+* **Each of the four modules asserts its script exists**, in a class of its
+  own that no missing tool can skip. The remaining skips name only host tools
+  (`bash`, `git`). With each script renamed, the modules now fail, and the
+  first failure names the missing path.
+* **The PyYAML skip in `test_portfolio_scan` says "not installed"**, so the
+  gate sees it. Run with the gate's own code in a venv without PyYAML, `main`
+  counts 39 dependency skips and leaves this one out; this branch counts 40.
+* **`tests/test_skip_conditions.py`** keeps it that way for the next class: it
+  parses every test module and fails on a skip condition that checks whether
+  a file exists, also through a variable assigned in the same module. Its own
+  counter-probes cover the B5 shape, a check stored in a variable, `skipTest`
+  and `raise SkipTest` under an `if`, and leave `shutil.which` and
+  `yaml is None` alone. Against `main`'s test modules it reports exactly the
+  four classes above.
+
+The gate in `tests.yml` is unchanged. Finding B4 (the demo's pytest and mypy
+in CI) followed in its own change, the entry above.
+
 ### Fixed — this repository audited against its own `OPS-005`
 
 `OPS-005` came out of this repository's #29. After the pin moved to `v3.4.0`,

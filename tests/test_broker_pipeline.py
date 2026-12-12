@@ -54,9 +54,17 @@ def _tar_bytes(members: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
-@unittest.skipUnless(
-    HANDLER.exists() and shutil.which("bash"), "handler or bash missing"
-)
+class TheScriptUnderTestIsCommitted(unittest.TestCase):
+    """Asserted, not skipped on. The class below used to skip when this file was
+    missing, so a rename would have turned its tests into quiet passes (B5 in
+    docs/reviews/2026-12-05-ops-005-selbstaudit.md). A file missing from this
+    repository is a finding; only a tool missing on the host still skips."""
+
+    def test_the_script_exists(self) -> None:
+        self.assertTrue(HANDLER.is_file(), f"{HANDLER.relative_to(REPO)} is missing")
+
+
+@unittest.skipUnless(shutil.which("bash"), "bash missing")
 class BrokerPipelineTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

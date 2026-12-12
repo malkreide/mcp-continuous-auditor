@@ -75,9 +75,18 @@ WRITER = textwrap.dedent(
 )
 
 
+class TheScriptUnderTestIsCommitted(unittest.TestCase):
+    """Asserted, not skipped on. The class below used to skip when this file was
+    missing, so a rename would have turned its tests into quiet passes (B5 in
+    docs/reviews/2026-12-05-ops-005-selbstaudit.md). A file missing from this
+    repository is a finding; only a tool missing on the host still skips."""
+
+    def test_the_script_exists(self) -> None:
+        self.assertTrue(LOOP.is_file(), f"{LOOP.relative_to(REPO)} is missing")
+
+
 @unittest.skipUnless(
-    LOOP.exists() and shutil.which("bash") and shutil.which("git"),
-    "loop script, bash or git missing",
+    shutil.which("bash") and shutil.which("git"), "bash or git missing"
 )
 class ImproveLoopTest(unittest.TestCase):
     def setUp(self) -> None:
