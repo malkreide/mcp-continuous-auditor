@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — CI runs the worker TDD demo's mypy and pytest, from a lockfile
+
+Finding B4 of the `OPS-005` self-audit. `examples/worker-tdd-demo` is the
+reference for the Worker write protocol, and its README records `1 passed` and
+strict mypy as green. No workflow ran either, and the demo declared open ranges
+only (`fastmcp>=2.0`), so the record held for whatever resolved that day.
+
+* **`examples/worker-tdd-demo/uv.lock`** fixes all 77 packages (fastmcp
+  4.2.9, mcp 2.3.0, httpx 0.29.0, mypy 2.4.1, pytest 9.2.0, pytest-asyncio
+  1.5.0). Ruff is in the demo's dev extra, so the lock carries a second copy
+  of the repository's Ruff pin; it is locked to 0.16.9, and
+  `tests/test_worker_tdd_demo.py` holds it to `requirements-lint.txt`. With
+  the lock at another version the test fails and names the `uv lock` command
+  that fixes it.
+* **`tests.yml` gains the job `worker-tdd-demo`.** It syncs the demo with
+  `uv sync --locked --extra dev` on Python 3.11 and runs `uv run --locked
+  mypy` and `uv run --locked pytest -q`. setup-uv is the version
+  `ci.yml.template` uses, and uv itself is pinned. Ruff stays with `lint.yml`,
+  whose check 3 already covers every subproject. Counter-probes with the
+  job's own commands: a test expecting a wrong count, a type error in the
+  server, the README's RED state (tool removed) and a `pyproject.toml` edit
+  without `uv lock` each turn it red; the unchanged demo is green.
+
+The dogfood gap for the template's mypy step stays open: it is about
+`scripts/`, and its entry now says that this job does not close it.
+
 ### Fixed — this repository audited against its own `OPS-005`
 
 `OPS-005` came out of this repository's #29. After the pin moved to `v3.4.0`,
