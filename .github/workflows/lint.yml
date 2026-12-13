@@ -34,8 +34,9 @@ jobs:
       # dort: Es wird zum Parsen benutzt, nicht zum Formatieren — ein
       # Upstream-Release verschiebt hier kein Urteil.
       #
-      # The same file pins mypy and the stubs check 8 needs; check 8 holds the
-      # running mypy against that pin, as check 2 does for Ruff.
+      # The same file pins mypy, the stubs check 8 needs and every package mypy
+      # installs with it; check 8 holds what runs against those pins, as check
+      # 2 does for Ruff.
       - name: Install pinned linters
         run: pip install -r requirements-lint.txt pyyaml
 

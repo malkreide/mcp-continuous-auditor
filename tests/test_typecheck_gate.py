@@ -46,10 +46,15 @@ from scripts.checks.typecheck import (  # noqa: E402
     REQUIREMENTS,
     SILENCERS,
     STRICT_FLAGS,
+    exact_pins,
     imports_the_package,
+    installed_distributions,
     invocations,
+    lock_verdict,
     mypy_clean,
     mypy_pins,
+    needs,
+    normalize,
     partition,
     strict_verdict,
     verdict,
@@ -113,6 +118,230 @@ class VersionVerdictTest(unittest.TestCase):
         ok, message = version_verdict(["2.3.0", "2.4.1"], "mypy 2.4.1", 0)
         self.assertFalse(ok)
         self.assertIn("contradiction", message)
+
+
+# The requirements mypy 2.4.1 declares, as its metadata has them, and the
+# packages they pull in — the chain `lock_verdict` follows.
+MYPY_REQUIRES = [
+    'typing_extensions>=4.6.0; python_version < "3.15"',
+    'typing_extensions>=4.14.0; python_version >= "3.15"',
+    "mypy_extensions>=1.0.0",
+    "pathspec>=1.0.0",
+    'tomli>=1.1.0; python_version < "3.11"',
+    'librt>=0.16.0; platform_python_implementation != "PyPy"',
+    "ast-serialize<1.0.0,>=0.12.1",
+    'psutil>=4.0; extra == "dmypy"',
+    'orjson; extra == "faster-cache"',
+]
+INSTALLED: dict[str, tuple[str, list[str]]] = {
+    "mypy": ("2.4.1", MYPY_REQUIRES),
+    "types-pyyaml": ("6.0.12.20261206", []),
+    "ast-serialize": ("0.13.1", []),
+    "librt": ("0.17.0", ["mypy_extensions>=1.2.0"]),
+    "mypy-extensions": ("1.2.0", []),
+    "pathspec": ("1.1.1", ['typing-extensions >=4 ; extra == "optional"']),
+    "typing-extensions": ("4.16.0", []),
+    "ruff": ("0.16.9", []),
+}
+LOCK = """\
+ruff==0.16.9
+mypy==2.4.1
+types-PyYAML==6.0.12.20261206
+ast-serialize==0.13.1  # via mypy
+librt==0.17.0  # via mypy
+mypy-extensions==1.2.0  # via librt, mypy
+pathspec==1.1.1  # via mypy
+typing-extensions==4.16.0  # via mypy
+"""
+
+
+def _installed(**override: tuple[str, list[str]]) -> dict[str, tuple[str, list[str]]]:
+    return {**INSTALLED, **{normalize(k): v for k, v in override.items()}}
+
+
+def _lock(*, drop: str = "", add: str = "") -> str:
+    lines = [ln for ln in LOCK.splitlines() if not drop or not ln.startswith(drop)]
+    return "\n".join([*lines, *([add] if add else [])]) + "\n"
+
+
+class ExactPinsTest(unittest.TestCase):
+    def test_pins_and_their_via_are_read_with_names_normalized(self) -> None:
+        pinned, twice = exact_pins(LOCK)
+        self.assertEqual(pinned["types-pyyaml"], ("6.0.12.20261206", frozenset()))
+        self.assertEqual(
+            pinned["mypy-extensions"], ("1.2.0", frozenset({"librt", "mypy"}))
+        )
+        self.assertEqual(twice, [])
+
+    def test_only_exact_pins_count(self) -> None:
+        pinned, _ = exact_pins(
+            "# x==1\npathspec>=1.0\nlibrt==0.17.0 ; python_version<'4'\n"
+        )
+        self.assertEqual(pinned, {})
+
+    def test_a_package_pinned_twice_is_reported(self) -> None:
+        _, twice = exact_pins("librt==0.17.0\nLibRT==0.16.0  # via mypy\n")
+        self.assertEqual(twice, ["librt"])
+
+    def test_the_repository_pins_mypys_chain_with_via(self) -> None:
+        pinned, twice = exact_pins(
+            (REPO_ROOT / REQUIREMENTS).read_text(encoding="utf-8")
+        )
+        self.assertEqual(twice, [])
+        self.assertEqual(
+            sorted(n for n, (_, via) in pinned.items() if via),
+            [
+                "ast-serialize",
+                "librt",
+                "mypy-extensions",
+                "pathspec",
+                "typing-extensions",
+            ],
+        )
+
+
+class NeedsTest(unittest.TestCase):
+    def test_extras_are_not_dependencies(self) -> None:
+        self.assertNotIn("psutil", needs(MYPY_REQUIRES))
+        self.assertNotIn("orjson", needs(MYPY_REQUIRES))
+
+    def test_other_markers_are_not_evaluated(self) -> None:
+        """`tomli` is asked for on Pythons before 3.11 only; whether it counts
+        is decided by whether it is installed (see the module docstring)."""
+        self.assertIn("tomli", needs(MYPY_REQUIRES))
+        self.assertIn("librt", needs(MYPY_REQUIRES))
+
+    def test_names_are_normalized(self) -> None:
+        self.assertEqual(
+            needs(MYPY_REQUIRES),
+            {
+                "typing-extensions",
+                "mypy-extensions",
+                "pathspec",
+                "tomli",
+                "librt",
+                "ast-serialize",
+            },
+        )
+
+
+class LockVerdictTest(unittest.TestCase):
+    def test_the_complete_lock_passes_and_counts_what_it_held(self) -> None:
+        ok, message = lock_verdict(LOCK, INSTALLED)
+        self.assertTrue(ok, message)
+        self.assertEqual(message, "and the 6 package(s) it runs with")
+
+    def test_a_dependency_mypy_gains_is_red_with_the_line_to_add(self) -> None:
+        installed = _installed(
+            mypy=("2.4.1", [*MYPY_REQUIRES, "fastparse>=1"]), fastparse=("1.3.0", [])
+        )
+        ok, message = lock_verdict(LOCK, installed)
+        self.assertFalse(ok)
+        self.assertIn("fastparse 1.3.0 runs unpinned", message)
+        self.assertIn("`fastparse==1.3.0  # via mypy`", message)
+
+    def test_a_dependency_of_a_dependency_counts_too(self) -> None:
+        """`rtcore` is reached through `librt` only, two steps from mypy."""
+        installed = _installed(
+            librt=("0.17.0", ["mypy_extensions>=1.2.0", "rtcore>=2"]),
+            rtcore=("2.0.1", []),
+        )
+        ok, message = lock_verdict(LOCK, installed)
+        self.assertFalse(ok)
+        self.assertIn("`rtcore==2.0.1  # via librt`", message)
+
+    def test_a_line_dropped_names_every_package_asking_for_it(self) -> None:
+        ok, message = lock_verdict(_lock(drop="mypy-extensions"), INSTALLED)
+        self.assertFalse(ok)
+        self.assertIn("`mypy-extensions==1.2.0  # via librt, mypy`", message)
+
+    def test_each_version_is_held_against_the_installed_one(self) -> None:
+        ok, message = lock_verdict(
+            LOCK, _installed(**{"ast-serialize": ("0.14.0", [])})
+        )
+        self.assertFalse(ok)
+        self.assertIn("ast-serialize 0.14.0 runs, pinned is 0.13.1", message)
+        self.assertIn("pip install -r requirements-lint.txt", message)
+
+    def test_the_stubs_are_held_as_well(self) -> None:
+        """Before this, nothing compared the installed stubs with their pin."""
+        ok, message = lock_verdict(
+            LOCK, _installed(**{"types-PyYAML": ("6.0.12.2025", [])})
+        )
+        self.assertFalse(ok)
+        self.assertIn(
+            "types-pyyaml 6.0.12.2025 runs, pinned is 6.0.12.20261206", message
+        )
+        missing = {k: v for k, v in INSTALLED.items() if k != "types-pyyaml"}
+        ok, message = lock_verdict(LOCK, missing)
+        self.assertFalse(ok)
+        self.assertIn(
+            "types-pyyaml, pinned at 6.0.12.20261206, is not installed", message
+        )
+
+    def test_a_stub_package_s_own_dependencies_are_followed(self) -> None:
+        installed = _installed(
+            **{"types-requests": ("2.32.4", ["urllib3>=2"]), "urllib3": ("2.6.0", [])}
+        )
+        ok, message = lock_verdict(_lock(add="types-requests==2.32.4"), installed)
+        self.assertFalse(ok)
+        self.assertIn("`urllib3==2.6.0  # via types-requests`", message)
+
+    def test_what_a_marker_kept_out_is_not_asked_for(self) -> None:
+        """`tomli` is not installed: no pin is demanded for it."""
+        ok, message = lock_verdict(LOCK, INSTALLED)
+        self.assertTrue(ok, message)
+        self.assertNotIn("tomli", message)
+
+    def test_extras_are_not_asked_for_even_when_installed(self) -> None:
+        ok, message = lock_verdict(LOCK, _installed(psutil=("7.0.0", [])))
+        self.assertTrue(ok, message)
+
+    def test_a_via_that_misses_a_parent_is_red(self) -> None:
+        text = LOCK.replace("# via librt, mypy", "# via mypy")
+        ok, message = lock_verdict(text, INSTALLED)
+        self.assertFalse(ok)
+        self.assertIn(
+            "mypy-extensions: `# via mypy`, but asked for by librt, mypy", message
+        )
+
+    def test_a_via_that_names_the_wrong_parent_is_red(self) -> None:
+        ok, message = lock_verdict(
+            _lock(add="tomli==2.3.0  # via librt"), _installed(tomli=("2.3.0", []))
+        )
+        self.assertFalse(ok)
+        self.assertIn("tomli: `# via librt`, but asked for by mypy", message)
+
+    def test_a_line_nothing_asks_for_any_more_is_red(self) -> None:
+        ok, message = lock_verdict(
+            _lock(add="six==1.17.0  # via mypy"), _installed(six=("1.17.0", []))
+        )
+        self.assertFalse(ok)
+        self.assertIn("six: `# via mypy`, but nothing pinned asks for it", message)
+
+    def test_a_chain_member_without_via_is_red(self) -> None:
+        text = LOCK.replace("pathspec==1.1.1  # via mypy", "pathspec==1.1.1")
+        ok, message = lock_verdict(text, INSTALLED)
+        self.assertFalse(ok)
+        self.assertIn(
+            "pathspec: no `# via` — it is here because mypy ask(s) for it", message
+        )
+
+    def test_a_package_pinned_twice_is_red(self) -> None:
+        ok, message = lock_verdict(_lock(add="librt==0.16.0  # via mypy"), INSTALLED)
+        self.assertFalse(ok)
+        self.assertIn("pinned more than once: librt", message)
+
+    def test_ruff_is_check_2s_and_not_looked_at(self) -> None:
+        ok, message = lock_verdict(LOCK, _installed(ruff=("0.17.0", [])))
+        self.assertTrue(ok, message)
+
+    def test_names_are_matched_however_they_are_spelled(self) -> None:
+        text = LOCK.replace("typing-extensions==", "Typing_Extensions==").replace(
+            "# via librt, mypy", "# via LibRT , MyPy"
+        )
+        ok, message = lock_verdict(text, INSTALLED)
+        self.assertTrue(ok, message)
 
 
 class VerdictTest(unittest.TestCase):
@@ -452,8 +681,32 @@ class RealMypyTest(unittest.TestCase):
 
     def test_both_import_models_pass(self) -> None:
         message = mypy_clean(self._tree())
-        self.assertIn("as pinned, strict, clean: 5 top-level module(s)", message)
+        self.assertIn(
+            "as pinned, and the 6 package(s) it runs with, strict, clean: "
+            "5 top-level module(s)",
+            message,
+        )
         self.assertIn("3 file(s) of or importing the package", message)
+
+    def test_the_installed_view_is_the_one_mypy_runs_in(self) -> None:
+        """The impure half of `lock_verdict`: the distributions of the
+        interpreter check 8 starts mypy with, mypy's requirements included."""
+        view = installed_distributions()
+        self.assertIn("mypy", view)
+        self.assertIn("ast-serialize", needs(view["mypy"][1]))
+
+    def test_a_lock_with_a_line_missing_stops_the_run(self) -> None:
+        """The real requirements-lint.txt less one line of mypy's chain: check
+        8 is red before mypy runs, and names the line to put back."""
+        text = (REPO_ROOT / REQUIREMENTS).read_text(encoding="utf-8")
+        lines = [ln for ln in text.splitlines() if not ln.startswith("librt==")]
+        self.assertEqual(len(lines), len(text.splitlines()) - 1)
+        root = self._tree(**{REQUIREMENTS.as_posix(): "\n".join(lines) + "\n"})
+        with self.assertRaises(CheckFailed) as cm:
+            mypy_clean(root)
+        self.assertIn("librt", str(cm.exception))
+        self.assertIn("runs unpinned", str(cm.exception))
+        self.assertNotIn("clean", str(cm.exception))
 
     def test_a_type_error_in_a_script_is_found_and_located(self) -> None:
         root = self._tree(

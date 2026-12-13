@@ -9,3 +9,19 @@ ruff==0.16.9
 # untouched code as much as a new mypy can.
 mypy==2.4.1
 types-PyYAML==6.0.12.20261206
+# What mypy installs with it, pinned as well: mypy 2.4 parses with
+# ast-serialize and runs its compiled code on librt, and accepts any
+# ast-serialize below 1.0 and any librt from 0.16 on. Each line names, after
+# `# via`, the pinned packages that ask for it. Check 8 holds the list
+# complete, each version as installed and each `# via` true: a dependency a
+# new mypy gains turns it red with the line to add.
+#
+# tests.yml installs this file together with the unpinned fastmcp, whose
+# pydantic asks for the newest typing-extensions. When pydantic raises that
+# floor past the pin below, the install stops with a conflict naming both:
+# bump the pin here, check 8 holds the rest.
+ast-serialize==0.13.1  # via mypy
+librt==0.17.0  # via mypy
+mypy-extensions==1.2.0  # via librt, mypy
+pathspec==1.1.1  # via mypy
+typing-extensions==4.16.0  # via mypy
