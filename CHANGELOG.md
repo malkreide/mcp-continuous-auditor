@@ -55,6 +55,9 @@ pip installs nothing whose hash is not listed.
   say so.
 * **Tests:** `tests/test_lint_hashes.py` is new with 35 tests, and
   `tests/test_checks_registry.py` gains 4 for check 9's wiring.
+  `tests/test_gates_cp1252.py` runs `scripts/lint_hashes.py constraints` as a
+  gate, the call `tests.yml` makes. Its classification test had flagged the
+  script as named by a workflow but neither run nor exempted.
   * Each of these turns check 9 red: an install without the flag, a second
     install without `-c`, a pin without hashes, and a package on the install
     line of the file.

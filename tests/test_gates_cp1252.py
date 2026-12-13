@@ -51,6 +51,10 @@ ROOT = Path(__file__).resolve().parents[1]
 GATES: dict[str, tuple[str, ...]] = {
     "scripts/check_ruff_pin.py": ("scripts/check_ruff_pin.py",),
     "scripts/dogfood_gate.py": ("scripts/dogfood_gate.py",),
+    # `tests.yml` leitet `constraints` in eine Datei um, und genau dieser
+    # Aufruf wird gefahren: ohne Netz, die Ausgabe geht nach stdout. `update`
+    # und `check` fragen PyPI ab und stehen in keinem Workflow.
+    "scripts/lint_hashes.py": ("scripts/lint_hashes.py", "constraints"),
     # `lint.yml` startet `bash scripts/validate.sh`, und das ist nur die Huelle
     # um dieses Modul. Gefahren wird das Modul mit dem Python dieses Laufs,
     # nicht das `python` aus dem PATH, das die Huelle waehlen wuerde.
