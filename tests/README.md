@@ -351,6 +351,13 @@ twice to measure order. Provide fastmcp, e.g. with uv:
 uv run --with fastmcp python -m unittest tests.test_smoke_target
 ```
 
+That takes the newest fastmcp. CI runs the versions locked in
+`requirements-test.txt`, hash-checked; the same install locally:
+
+```bash
+python -m pip install --require-hashes -r requirements-lint.txt -r requirements-test.txt
+```
+
 No network is used: the provider's httpx call is mocked against
 `tests/smoke_fixtures/`.
 

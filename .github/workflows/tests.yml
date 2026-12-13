@@ -59,23 +59,23 @@ jobs:
       # formatter change reformats untouched code, and a second pin free to move
       # would demonstrate that on this repo rather than prevent it.
       #
-      # TWO CALLS, because that file is hash-locked: once one requirement of a
-      # pip call carries a hash, pip wants all of them hashed, and fastmcp and
-      # httpx are not pinned. The first call installs the file with
-      # `--require-hashes`, PyYAML included. The second installs fastmcp and
-      # httpx constrained to the same pins without their hashes, so it cannot
-      # replace a verified package; check 9 holds both lines.
+      # BOTH FILES ARE HASH-LOCKED, and one call installs them with
+      # `--require-hashes`: every file pip installs in this job must match a
+      # SHA-256 listed with its pin. requirements-test.txt pins fastmcp, httpx
+      # and everything they pull in, for Python 3.11 and later on every
+      # platform, except what requirements-lint.txt pins already. So it installs
+      # only together with that file. Check 9 holds this line to both, and any
+      # other install in this job to none.
       #
-      # The pins bind fastmcp's dependencies that way, typing-extensions among
-      # them. When pydantic or anyio ask for a newer one than
-      # requirements-lint.txt pins, pip does not stop: it installs the newest
-      # releases of theirs that accept the pin. Bump it there and run
-      # `python scripts/lint_hashes.py update` to move them forward.
+      # Every package of the job is pinned with `==`, so pip has nothing left to
+      # pick around a pin: when the two files disagree, the install stops with a
+      # conflict (measured: a typing-extensions pin one release behind gives
+      # ResolutionImpossible) instead of quietly taking older releases of
+      # pydantic and anyio, as the earlier second call did. The price: a new
+      # fastmcp reaches this job only when requirements-test.in is resolved
+      # again (`python scripts/lint_hashes.py compile`).
       - name: Install the optional test dependencies
-        run: |
-          python -m pip install --quiet --require-hashes -r requirements-lint.txt
-          python scripts/lint_hashes.py constraints > "$RUNNER_TEMP/lint-constraints.txt"
-          python -m pip install --quiet -c "$RUNNER_TEMP/lint-constraints.txt" fastmcp httpx
+        run: python -m pip install --quiet --require-hashes -r requirements-lint.txt -r requirements-test.txt
 
       - name: Unit tests, with no dependency-driven skips tolerated
         env:

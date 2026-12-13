@@ -115,44 +115,82 @@ class HashLockWiringTest(unittest.TestCase):
     """Check 9 over a throwaway tree; the logic is in tests/test_lint_hashes.py."""
 
     HASH = "sha256:" + "a" * 64
-    INSTALL = "      - run: pip install --require-hashes -r requirements-lint.txt\n"
+    LINT = f"ruff==0.16.9 \\\n    --hash={HASH}\n"
+    TEST = f"httpx==0.29.0 \\\n    --hash={HASH}\n    # via -r requirements-test.in\n"
+    INSTALL = (
+        "      - run: pip install --require-hashes -r requirements-lint.txt"
+        " -r requirements-test.txt\n"
+    )
 
-    def _tree(self, requirements: str, workflow: str) -> pathlib.Path:
+    def _tree(
+        self,
+        lint: str | None = LINT,
+        test: str | None = TEST,
+        workflow: str = INSTALL,
+        wanted: str | None = "httpx\n",
+    ) -> pathlib.Path:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = pathlib.Path(tmp.name)
-        (root / "requirements-lint.txt").write_text(requirements, encoding="utf-8")
+        for name, text in (
+            ("requirements-lint.txt", lint),
+            ("requirements-test.txt", test),
+            ("requirements-test.in", wanted),
+        ):
+            if text is not None:
+                (root / name).write_text(text, encoding="utf-8")
         (root / ".github" / "workflows").mkdir(parents=True)
-        (root / ".github" / "workflows" / "lint.yml").write_text(
+        (root / ".github" / "workflows" / "tests.yml").write_text(
             workflow, encoding="utf-8"
         )
         return root
 
-    def test_the_repository_is_hash_locked(self) -> None:
-        message = CHECKS_BY_NAME["lint_pins_hashed"].run(REPO_ROOT)
-        self.assertIn("2 install(s) of the file, each with --require-hashes", message)
-
-    def test_a_locked_tree_passes_and_counts(self) -> None:
-        root = self._tree(f"ruff==0.16.9 \\\n    --hash={self.HASH}\n", self.INSTALL)
-        self.assertEqual(
-            CHECKS_BY_NAME["lint_pins_hashed"].run(root),
-            "1 pin(s), 1 hash(es); 1 install(s) of the file, each with --require-hashes",
-        )
-
-    def test_both_halves_are_reported_together(self) -> None:
-        root = self._tree(
-            "ruff==0.16.9\n", self.INSTALL.replace("--require-hashes ", "")
-        )
+    def _finding(self, root: pathlib.Path) -> str:
         with self.assertRaises(CheckFailed) as befund:
             CHECKS_BY_NAME["lint_pins_hashed"].run(root)
-        self.assertIn("ruff==0.16.9 carries no --hash", str(befund.exception))
-        self.assertIn("without --require-hashes", str(befund.exception))
-        self.assertIn("lint_hashes.py update", str(befund.exception))
+        return str(befund.exception)
 
-    def test_a_tree_without_the_file_is_a_finding(self) -> None:
-        with self.assertRaises(CheckFailed) as befund:
-            CHECKS_BY_NAME["lint_pins_hashed"].run(REPO_ROOT / "schemas")
-        self.assertIn("not readable", str(befund.exception))
+    def test_the_repository_is_hash_locked(self) -> None:
+        message = CHECKS_BY_NAME["lint_pins_hashed"].run(REPO_ROOT)
+        self.assertIn("requirements-test.txt: ", message)
+        self.assertIn("none in both; 2 install(s), each with --require-hashes", message)
+
+    def test_a_locked_tree_passes_and_counts(self) -> None:
+        self.assertEqual(
+            CHECKS_BY_NAME["lint_pins_hashed"].run(self._tree()),
+            "requirements-lint.txt: 1 pin(s), 1 hash(es); requirements-test.txt: "
+            "1 pin(s), 1 hash(es); none in both; 1 install(s), each with "
+            "--require-hashes",
+        )
+
+    def test_every_half_is_reported_together(self) -> None:
+        message = self._finding(
+            self._tree(
+                lint="ruff==0.16.9\n",
+                test=self.TEST + f"ruff==0.16.9 --hash={self.HASH}\n",
+                workflow=self.INSTALL.replace("--require-hashes ", ""),
+                wanted="httpx\nfastmcp\n",
+            )
+        )
+        for part in (
+            "requirements-lint.txt:1: ruff==0.16.9 carries no --hash",
+            "ruff is pinned in requirements-lint.txt already",
+            "fastmcp is not pinned in requirements-test.txt",
+            "without --require-hashes",
+            "lint_hashes.py update",
+            "python scripts/lint_hashes.py compile",
+        ):
+            with self.subTest(part=part):
+                self.assertIn(part, message)
+
+    def test_a_missing_file_is_a_finding(self) -> None:
+        self.assertIn("not readable", self._finding(REPO_ROOT / "schemas"))
+        for root, name in (
+            (self._tree(test=None), "requirements-test.txt"),
+            (self._tree(wanted=None), "requirements-test.in"),
+        ):
+            with self.subTest(missing=name):
+                self.assertIn(f"not readable: {name}", self._finding(root))
 
 
 class RegistryTest(unittest.TestCase):

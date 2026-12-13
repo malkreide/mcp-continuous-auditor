@@ -1,82 +1,114 @@
 #!/usr/bin/env python3
-"""Hash-lock `requirements-lint.txt`: its parser, its constraints view, its updater.
+"""Hash-lock the lint and the test pins: the parser, the resolver call, the updater.
+
+TWO LOCKS. `requirements-lint.txt` pins the tools that decide whether this
+repository is green, and `lint.yml` installs it alone. `tests.yml` needs more:
+fastmcp, httpx and everything they pull in. Those are pinned in
+`requirements-test.txt`, which leaves out what the lint file pins already, and
+the test job installs both in one call:
+
+    pip install --require-hashes -r requirements-lint.txt -r requirements-test.txt
+
+So every package of that job is pinned with `==` and hashed, and each version
+is written down once. pip would accept a package listed in both files with the
+same pin (measured), but two copies of a version are one chance to drift.
 
 WHY HASHES. A pin names a version; a hash names the bytes. With
 `--require-hashes`, pip checks every file it installs against the hashes listed
 with its pin and refuses one that does not match: a file replaced on the index,
-a mirror that serves something else, a man in the middle. The lint job installs
-the tools that decide whether this repository is green; with hashes, it runs
-only bytes that someone looked at when the hashes were written.
+a mirror that serves something else, a man in the middle. With hashes, the
+jobs run only bytes that someone looked at when the hashes were written.
 
 EVERY FILE OF A RELEASE IS LISTED, not only the wheels CI downloads. A
-checkout on Windows or macOS installs from the same file, and pip refuses a
+checkout on Windows or macOS installs from the same files, and pip refuses a
 file whose hash is missing. `update` takes the list from PyPI's JSON API, which
-names every file of a release with its SHA-256.
+names every file of a release with its SHA-256; uv lists the same files
+(measured for all 63 pins of the test lock).
 
-ONE INSTALL CALL CANNOT MIX hashed and unhashed requirements. Once one
-requirement carries a hash, pip wants every requirement of that call pinned and
-hashed, and a hashed file given as constraints (`-c`) switches that mode on as
-well — measured with pip 24.0 and 26.2. So `tests.yml` installs this file on its
-own, then the unpinned fastmcp and httpx in a second call constrained by
-`constraints`: the same pins without their hashes. The second call cannot move
-a verified package; pip picks the other packages around the pins instead, older
-ones if a newer release asks for more than a pin allows.
+WHY ONE CALL. Once one requirement carries a hash, pip wants every requirement
+of that call pinned and hashed. Before the test lock, fastmcp and httpx came in
+a second call, constrained to the lint pins, and pip picked everything else
+around them: older releases when a newer one asked for more than a pin
+allowed. Now there is nothing left to pick. When the two files disagree, the
+install stops with a conflict (measured: ResolutionImpossible with a
+typing-extensions pin one release behind).
 
-THE FORMAT is pip-compile's:
+THE TEST LOCK IS RESOLVED, NOT WRITTEN BY HAND. `compile` runs
+`uv pip compile` on `requirements-test.in`, measured with uv 0.11.32, the
+version the demo job of `tests.yml` pins:
+  * universal, for Python 3.11 and every later one on every platform, so the
+    markers (`; sys_platform == 'win32'`) are in the file and pip evaluates
+    them on the machine that installs;
+  * against the lint pins as constraints, each left out of the output;
+  * with the versions the file already has, unless uv is told otherwise:
+    `compile --upgrade` or `compile --upgrade-package fastmcp` pass through.
+
+THE FORMAT is pip-compile's, which uv writes as well:
 
     librt==0.17.0 \\
         --hash=sha256:... \\
         --hash=sha256:...
         # via mypy
+    pywin32==312 ; sys_platform == 'win32' \\
+        --hash=sha256:...
 
 The `# via` goes on its own line after the last hash. pip ends a logical line at
 a comment, so a comment before the backslash would cut the hashes off the pin.
 
 THE PARSER FOLLOWS PIP: a line ending in a backslash continues, unless it is a
 comment; a comment starts at `#` at the start of a line or after whitespace.
-Check 8 reads the pins and their `# via` through it, check 9 the hashes.
+Check 8 reads the lint pins and their `# via` through it, check 9 both locks.
 
-Stdlib only, like the rest of the tooling. Only `update` and `check` touch the
-network; the parser, the constraints view and the findings are pure.
+Stdlib only, like the rest of the tooling. `update` and `check` ask PyPI,
+`compile` needs uv and the network; the parser and the findings are pure.
 
 Exit codes:
-  0  done; for `check`: the file lists exactly the files PyPI lists
-  1  `check` found a difference, or PyPI did not answer as expected
+  0  done; for `check`: both locks list exactly the files PyPI lists
+  1  `check` found a difference, PyPI did not answer as expected, or uv failed
   2  usage error
 
 Usage:
-    python scripts/lint_hashes.py update        # rewrite the hashes from PyPI
-    python scripts/lint_hashes.py check         # compare them with PyPI
-    python scripts/lint_hashes.py constraints   # the pins, without hashes
+    python scripts/lint_hashes.py update                # rewrite the hashes from PyPI
+    python scripts/lint_hashes.py check                 # compare them with PyPI
+    python scripts/lint_hashes.py compile [uv options]  # resolve the test lock again
 """
 
 from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENTS = Path("requirements-lint.txt")
+TEST_REQUIREMENTS = Path("requirements-test.txt")
+TEST_INPUT = Path("requirements-test.in")
+LOCKS = (REQUIREMENTS, TEST_REQUIREMENTS)
 WORKFLOWS = Path(".github") / "workflows"
 PYPI = "https://pypi.org/pypi/{name}/{version}/json"
+# The oldest Python in the matrix of tests.yml. The test lock holds for it and
+# for every later one.
+PYTHON_FLOOR = "3.11"
+COMPILE = "python scripts/lint_hashes.py compile"
 
 # pip's own two rules (`pip._internal.req.req_file`): a comment line, and a
 # comment anywhere in a line.
 COMMENT_LINE = re.compile(r"(^|\s+)#.*$")
 COMMENT = re.compile(r"(^|\s+)#(.*)$")
 NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)")
-EXACT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;]+)$")
+EXACT = re.compile(
+    r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;]+)\s*(?:;\s*(\S.*?))?\s*$"
+)
 VIA = re.compile(r"^\s*via\s+(\S.*)$")
 HASH = re.compile(r"^sha256:[0-9a-f]{64}$")
-# `pip install … -r requirements-lint.txt`, also `--requirement`.
-READS_FILE = re.compile(r"(?:-r|--requirement)[\s=]+\S*requirements-lint\.txt")
 PIP_INSTALL = re.compile(r"\bpip3?\b.*\binstall\b")
-CONSTRAINED = re.compile(r"(?:^|\s)(?:-c|--constraint)(?:[\s=]|$)")
+# Options of `pip install` that take the next word as their value.
+TAKES_VALUE = ("-r", "--requirement", "-c", "--constraint")
 
 
 def normalize(name: str) -> str:
@@ -90,7 +122,7 @@ class Requirement:
 
     `first` and `last` are 0-based physical line numbers; `last` includes the
     `# via` line when there is one. `version` is None unless the line pins
-    exactly (`name==version`, no marker).
+    exactly (`name==version`), with or without an environment marker.
     """
 
     first: int
@@ -101,6 +133,7 @@ class Requirement:
     hashes: tuple[str, ...]
     options: tuple[str, ...]
     via: frozenset[str]
+    marker: str = ""
 
 
 def _logical_lines(text: str) -> list[tuple[int, int, str]]:
@@ -128,12 +161,13 @@ def _logical_lines(text: str) -> list[tuple[int, int, str]]:
 
 
 def _vias(comment: str) -> frozenset[str]:
+    """Package names, normalized; a file uv names (`-r requirements-test.in`)
+    stays as written."""
     found = VIA.match(comment)
     if found is None:
         return frozenset()
-    return frozenset(
-        normalize(p.strip()) for p in found.group(1).split(",") if p.strip()
-    )
+    parts = [p.strip() for p in found.group(1).split(",") if p.strip()]
+    return frozenset(p if p.startswith("-") else normalize(p) for p in parts)
 
 
 def requirements(text: str) -> list[Requirement]:
@@ -147,16 +181,7 @@ def requirements(text: str) -> list[Requirement]:
             previous = out[-1] if out else None
             via = _vias(comment)
             if previous is not None and via and previous.last + 1 == first:
-                out[-1] = Requirement(
-                    previous.first,
-                    last,
-                    previous.spec,
-                    previous.name,
-                    previous.version,
-                    previous.hashes,
-                    previous.options,
-                    previous.via | via,
-                )
+                out[-1] = replace(previous, last=last, via=previous.via | via)
             continue
         tokens = code.split()
         cut = next((i for i, t in enumerate(tokens) if t.startswith("-")), len(tokens))
@@ -183,35 +208,34 @@ def requirements(text: str) -> list[Requirement]:
                 tuple(hashes),
                 tuple(options),
                 _vias(comment),
+                (exact.group(3) or "") if exact else "",
             )
         )
     return out
 
 
-def constraints(text: str) -> str:
-    """Pure: the exact pins, one per line, without hashes — for `pip -c`."""
-    pins = [r.spec for r in requirements(text) if r.version is not None]
-    head = f"# Generated from {REQUIREMENTS.as_posix()} by scripts/lint_hashes.py.\n"
-    return head + "".join(f"{pin}\n" for pin in pins)
+def findings(text: str, lock: Path = REQUIREMENTS) -> list[str]:
+    """Pure: what keeps one file from being a complete hash lock.
 
-
-def findings(text: str) -> list[str]:
-    """Pure: what keeps the file from being a complete hash lock."""
-    source = REQUIREMENTS.as_posix()
+    A package may appear twice only with two different markers: that is how a
+    universal lock pins one version per Python, should a dependency ask for it.
+    """
+    source = lock.as_posix()
     found = requirements(text)
     if not found:
         return [f"{source} names no requirement — anchor gone."]
     problems: list[str] = []
-    seen: set[str] = set()
+    seen: dict[str, set[str]] = {}
     for req in found:
         where = f"{source}:{req.first + 1}"
         label = req.spec or " ".join(req.options)
         if req.version is None:
             problems.append(f"{where}: `{label}` is not a plain `name==version` pin.")
             continue
-        if req.name in seen:
+        markers = seen.setdefault(req.name, set())
+        if markers and (not req.marker or "" in markers or req.marker in markers):
             problems.append(f"{where}: {req.name} is pinned more than once.")
-        seen.add(req.name)
+        markers.add(req.marker)
         if req.options:
             listed = " ".join(req.options)
             problems.append(
@@ -225,6 +249,35 @@ def findings(text: str) -> list[str]:
         if len(set(req.hashes)) != len(req.hashes):
             problems.append(f"{where}: {req.spec} lists a hash twice.")
     return problems
+
+
+def overlap(lint_text: str, test_text: str) -> list[str]:
+    """Pure: a package the test lock pins although the lint lock pins it."""
+    lint = {r.name for r in requirements(lint_text) if r.version is not None}
+    return [
+        f"{TEST_REQUIREMENTS.as_posix()}:{req.first + 1}: {req.name} is pinned "
+        f"in {REQUIREMENTS.as_posix()} already — `{COMPILE}` leaves it out."
+        for req in requirements(test_text)
+        if req.version is not None and req.name in lint
+    ]
+
+
+def unresolved(input_text: str, test_text: str) -> list[str]:
+    """Pure: what `requirements-test.in` asks for and the test lock does not pin.
+
+    The other direction, a pin nobody asks for any more, needs the packages'
+    metadata; uv drops such a pin the next time it resolves.
+    """
+    pinned = {r.name for r in requirements(test_text) if r.version is not None}
+    asked = [r for r in requirements(input_text) if r.name]
+    if not asked:
+        return [f"{TEST_INPUT.as_posix()} asks for nothing — anchor gone."]
+    return [
+        f"{TEST_INPUT.as_posix()}:{req.first + 1}: {req.name} is not pinned in "
+        f"{TEST_REQUIREMENTS.as_posix()} — run `{COMPILE}`."
+        for req in asked
+        if req.name not in pinned
+    ]
 
 
 def _shell_lines(text: str) -> list[str]:
@@ -244,63 +297,90 @@ def _shell_lines(text: str) -> list[str]:
     return out
 
 
-def _packages(line: str) -> list[str]:
-    """The packages a pip install line names by itself, options and files aside."""
+def _arguments(line: str) -> tuple[list[str], list[str]]:
+    """`(requirement files, packages)` that a pip install line names."""
     words = line.split()
-    start = next(i for i, w in enumerate(words) if w == "install") + 1
-    out: list[str] = []
-    takes_value = False
-    for word in words[start:]:
-        if takes_value:
-            takes_value = False
-        elif word in ("-r", "--requirement", "-c", "--constraint"):
-            takes_value = True
+    start = next((i for i, w in enumerate(words) if w == "install"), len(words))
+    files: list[str] = []
+    packages: list[str] = []
+    option = ""
+    for word in words[start + 1 :]:
+        if option:
+            if option in ("-r", "--requirement"):
+                files.append(word.strip("'\"").removeprefix("./"))
+            option = ""
+        elif word in TAKES_VALUE:
+            option = word
+        elif word.startswith("--requirement="):
+            files.append(word.split("=", 1)[1].strip("'\"").removeprefix("./"))
         elif not word.startswith("-"):
-            out.append(word)
-    return out
+            packages.append(word)
+    return files, packages
 
 
 def install_findings(workflows: Mapping[str, str]) -> tuple[list[str], int]:
-    """Pure: `(findings, installs of the file found)` over workflow texts.
+    """Pure: `(findings, installs of a lock found)` over workflow texts.
 
-    Every pip install that reads the file must pass `--require-hashes`: without
-    it, a file whose hashes were taken out installs unverified and nothing
-    says so. It must name no package besides the file, which pip would refuse
-    unhashed. In a workflow that installs the file, every other pip install
-    must be constrained (`-c`), or it could replace a verified package.
+    In a workflow that installs a lock, every pip install reads locks only:
+    * with `--require-hashes`: without it, a lock whose hashes were taken out
+      installs unverified and nothing says so;
+    * and nothing else: no package by name, which pip refuses unhashed, and no
+      other requirements file, whose pins no check holds;
+    * the test lock together with the lint lock, which pins what it leaves out.
+    Another install in such a workflow would bring unverified files into a job
+    that otherwise has none. Each lock must be installed somewhere.
     """
+    locks = {lock.as_posix() for lock in LOCKS}
+    lint, test = REQUIREMENTS.as_posix(), TEST_REQUIREMENTS.as_posix()
     problems: list[str] = []
+    installed = dict.fromkeys(sorted(locks), 0)
     count = 0
     for name, text in sorted(workflows.items()):
-        installs = [ln for ln in _shell_lines(text) if PIP_INSTALL.search(ln)]
-        reading = [ln for ln in installs if READS_FILE.search(ln)]
-        count += len(reading)
-        for line in reading:
+        installs = [
+            (ln.strip(), *_arguments(ln))
+            for ln in _shell_lines(text)
+            if PIP_INSTALL.search(ln)
+        ]
+        if not any(locks & set(files) for _, files, _ in installs):
+            continue
+        for line, files, packages in installs:
+            read = [f for f in files if f in locks]
+            if not read:
+                problems.append(
+                    f"{name}: an install outside the locks, unverified: `{line}`"
+                )
+                continue
+            count += 1
+            for lock in read:
+                installed[lock] += 1
             if "--require-hashes" not in line.split():
                 problems.append(
-                    f"{name}: installs {REQUIREMENTS.as_posix()} without "
-                    f"--require-hashes: `{line.strip()}`"
+                    f"{name}: installs {', '.join(read)} without "
+                    f"--require-hashes: `{line}`"
                 )
-            extra = _packages(line)
-            if extra:
+            if packages:
                 problems.append(
-                    f"{name}: installs {', '.join(extra)} on the same line as "
-                    f"{REQUIREMENTS.as_posix()} — pip refuses them unhashed; "
-                    "a second, constrained call installs them."
+                    f"{name}: installs {', '.join(packages)} by name on the line "
+                    f"of {', '.join(read)} — pip refuses them unhashed; pin them "
+                    "in a lock instead."
                 )
-        if not reading:
-            continue
-        for line in installs:
-            if line not in reading and not CONSTRAINED.search(line):
+            other = [f for f in files if f not in locks]
+            if other:
                 problems.append(
-                    f"{name}: a second install, not constrained to the pins: "
-                    f"`{line.strip()}`"
+                    f"{name}: reads {', '.join(other)} next to the locks — no "
+                    "check holds its pins and hashes."
                 )
-    if count == 0:
-        problems.append(
-            f"no workflow installs {REQUIREMENTS.as_posix()} — anchor gone, nothing "
-            "to hold to --require-hashes."
-        )
+            if test in read and lint not in read:
+                problems.append(
+                    f"{name}: installs {test} without {lint}, which pins what "
+                    f"the test lock leaves out: `{line}`"
+                )
+    for lock, times in installed.items():
+        if times == 0:
+            problems.append(
+                f"no workflow installs {lock} — anchor gone, nothing to hold to "
+                "--require-hashes."
+            )
     return problems, count
 
 
@@ -321,7 +401,8 @@ def render(text: str, hashes: Mapping[str, Sequence[str]]) -> str:
         if exact is None:  # an exact pin always matches; keeps mypy informed
             continue
         listed = sorted(set(hashes[req.name]))
-        block = [f"{exact.group(1)}=={req.version} \\"]
+        marker = f" ; {req.marker}" if req.marker else ""
+        block = [f"{exact.group(1)}=={req.version}{marker} \\"]
         block += [f"    --hash={h} \\" for h in listed[:-1]]
         block.append(f"    --hash={listed[-1]}")
         if req.via:
@@ -377,32 +458,87 @@ def diff(text: str, fetched: Mapping[str, Sequence[str]]) -> list[str]:
     return out
 
 
+def compile_command(lint_text: str, extra: Sequence[str] = ()) -> list[str]:
+    """Pure: the uv call that resolves the test lock against the lint pins."""
+    leave_out = [
+        word
+        for req in requirements(lint_text)
+        if req.version is not None
+        for word in ("--no-emit-package", req.name)
+    ]
+    return [
+        "uv",
+        "pip",
+        "compile",
+        TEST_INPUT.as_posix(),
+        "--universal",
+        "--python-version",
+        PYTHON_FLOOR,
+        "--generate-hashes",
+        "--annotation-style",
+        "line",
+        "--custom-compile-command",
+        COMPILE,
+        "--constraint",
+        REQUIREMENTS.as_posix(),
+        *leave_out,
+        *extra,
+        "--output-file",
+        TEST_REQUIREMENTS.as_posix(),
+        "--quiet",
+    ]
+
+
+def summary(lock: Path, text: str) -> str:
+    """Pure: `requirements-….txt: N pin(s), M hash(es).`"""
+    pins = [r for r in requirements(text) if r.version is not None]
+    hashes = sum(len(r.hashes) for r in pins)
+    return f"{lock.as_posix()}: {len(pins)} pin(s), {hashes} hash(es)."
+
+
 def main(argv: Sequence[str]) -> int:
-    if len(argv) != 1 or argv[0] not in ("update", "check", "constraints"):
+    command = argv[0] if argv else ""
+    if command not in ("update", "check", "compile") or (
+        command != "compile" and len(argv) != 1
+    ):
         print(__doc__.split("Usage:", 1)[1].rstrip(), file=sys.stderr)
         return 2
-    path = REPO_ROOT / REQUIREMENTS
-    text = path.read_text(encoding="utf-8")
-    if argv[0] == "constraints":
-        sys.stdout.write(constraints(text))
+    if command == "compile":
+        lint = (REPO_ROOT / REQUIREMENTS).read_text(encoding="utf-8")
+        try:
+            done = subprocess.run(
+                compile_command(lint, argv[1:]), cwd=REPO_ROOT, check=False
+            )
+        except FileNotFoundError:
+            print("uv is not on PATH; `compile` resolves with uv.", file=sys.stderr)
+            return 1
+        if done.returncode != 0:
+            return 1
+        text = (REPO_ROOT / TEST_REQUIREMENTS).read_text(encoding="utf-8")
+        print(summary(TEST_REQUIREMENTS, text))
         return 0
+    texts = {lock: (REPO_ROOT / lock).read_text(encoding="utf-8") for lock in LOCKS}
     try:
-        fetched = fetch_all(text)
+        fetched = {lock: fetch_all(text) for lock, text in texts.items()}
     except (OSError, ValueError, KeyError) as exc:
         print(f"PyPI did not answer as expected: {exc}", file=sys.stderr)
         return 1
-    if argv[0] == "check":
-        differences = diff(text, fetched)
+    if command == "check":
+        differences = [
+            f"{lock.as_posix()}: {line}"
+            for lock, text in texts.items()
+            for line in diff(text, fetched[lock])
+        ]
         for line in differences:
             print(line)
         if not differences:
-            print(f"{REQUIREMENTS.as_posix()}: every pin lists exactly PyPI's files.")
+            print("Both locks list exactly PyPI's files for every pin.")
         return 1 if differences else 0
-    updated = render(text, fetched)
-    if updated != text:
-        path.write_text(updated, encoding="utf-8")
-    total = sum(len(v) for v in fetched.values())
-    print(f"{REQUIREMENTS.as_posix()}: {len(fetched)} pin(s), {total} hash(es).")
+    for lock, text in texts.items():
+        updated = render(text, fetched[lock])
+        if updated != text:
+            (REPO_ROOT / lock).write_text(updated, encoding="utf-8")
+        print(summary(lock, updated))
     return 0
 
 
