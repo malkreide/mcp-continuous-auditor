@@ -28,6 +28,7 @@ import importlib.util
 import types
 import unittest
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -49,7 +50,9 @@ def _load_private(path: Path, name: str) -> types.ModuleType:
     return module
 
 
-gs = _load_private(
+# `Any`, not `ModuleType`: the tests below swap functions in this module, and
+# mypy allows reading an unknown attribute of a `ModuleType` but not writing one.
+gs: Any = _load_private(
     REPO / "schemas" / "generate_schemas.py", "_generate_schemas_under_test"
 )
 

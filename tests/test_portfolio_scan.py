@@ -31,6 +31,7 @@ import textwrap
 import unittest
 import unittest.mock
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -111,7 +112,7 @@ class TargetsFileTest(unittest.TestCase):
         )
 
     @staticmethod
-    def _stdlib_parse(text: str) -> object:
+    def _stdlib_parse(text: str) -> dict[str, Any]:
         """parse_targets_yaml with PyYAML hidden, i.e. the reader the Worker uses."""
         saved = sys.modules.get("yaml", "<absent>")
         sys.modules["yaml"] = None  # type: ignore[assignment]
@@ -691,7 +692,10 @@ class DefaultBranchTest(unittest.TestCase):
 
     def test_the_symref_line_is_parsed_and_the_sha_line_is_not(self) -> None:
         out = "ref: refs/heads/release/2.x\tHEAD\n0123456789abcdef\tHEAD\n"
-        self.assertEqual(ps._SYMREF.search(out).group("branch"), "release/2.x")
+        match = ps._SYMREF.search(out)
+        if match is None:
+            self.fail("the symref line was not parsed")
+        self.assertEqual(match.group("branch"), "release/2.x")
 
     def test_an_unset_ref_asks_the_remote(self) -> None:
         asked: list[str] = []

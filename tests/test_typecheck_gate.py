@@ -1,19 +1,21 @@
-"""Check 8: mypy over `scripts/` (`scripts/checks/typecheck.py`).
+"""Check 8: mypy over every Python directory (`scripts/checks/typecheck.py`).
 
 Two layers, as in `test_checks_registry.py`:
 
-* the verdicts and the two invocations, as values. No mypy needed — what can
-  go wrong hangs on exit codes, texts and an argv;
+* the verdicts, the partition and the two invocations, as values. No mypy
+  needed — what can go wrong hangs on exit codes, texts and an argv;
 * one class that runs the real check against a throwaway tree. It needs mypy
   and says "not installed" when it is missing, so the skip gate in `tests.yml`
   turns that skip red: `tests.yml` installs `requirements-lint.txt`, so mypy is
   there, and a skip there would be a check that silently did not run.
 
 The fixture tree is the point of the second class. It carries both import
-models of the real `scripts/` — a script importing its sibling by bare name,
-and `scripts.checks` importing a script relatively. Each run is green only if
-its import model is set up right: without `MYPYPATH` the sibling import is
-`import-not-found`, with it the package run finds a module twice.
+models of the real repository — a script and a test importing by bare name
+from `scripts/` and `schemas/`, and `scripts.checks` importing a script
+relatively, imported in turn by a test. Each run is green only if its import
+model is set up right: without `MYPYPATH` the bare imports are
+`import-not-found`, with it the package run finds a module twice, and a test
+that imports the package sorted into the wrong run finds it twice as well.
 
 Stdlib `unittest` only, like the rest of this suite.
 """
@@ -28,6 +30,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from typing import ClassVar
 from unittest import mock
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -35,19 +38,28 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.checks import CheckFailed  # noqa: E402
+from scripts.checks.hygiene import COMPILED  # noqa: E402
 from scripts.checks.typecheck import (  # noqa: E402
     CONFIG,
-    PACKAGE,
+    DIRECTORIES,
     REQUIREMENTS,
+    imports_the_package,
     invocations,
     mypy_clean,
     mypy_pins,
-    standalone_files,
+    partition,
     verdict,
     version_verdict,
 )
 
 HAVE_MYPY = importlib.util.find_spec("mypy") is not None
+
+
+def _write(root: pathlib.Path, files: dict[str, str]) -> None:
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(text), encoding="utf-8")
 
 
 class PinTest(unittest.TestCase):
@@ -129,30 +141,130 @@ class VerdictTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("requirements-lint.txt", message)
 
+    def test_a_duplicate_module_says_what_causes_it(self):
+        output = (
+            "scripts/x.py: error: Source file found twice under different module "
+            'names: "x" and "scripts.x"'
+        )
+        ok, message = verdict([("a", 2, output)])
+        self.assertFalse(ok)
+        self.assertIn("both by bare name and through the package", message)
+
+
+class ImportsThePackageTest(unittest.TestCase):
+    def test_absolute_imports_of_the_package_count(self):
+        for source in (
+            "import scripts",
+            "import scripts.checks",
+            "import scripts.audit_pin_drift as m",
+            "from scripts import checks",
+            "from scripts.checks.typecheck import verdict",
+            "def f():\n    import scripts.checks\n",
+        ):
+            with self.subTest(source=source):
+                self.assertTrue(imports_the_package(source))
+
+    def test_everything_else_does_not(self):
+        for source in (
+            "import sibling",
+            "import scriptsx",
+            "from scripts_extra import y",
+            "from . import sibling",
+            "from .. import check_ruff_pin",
+            "text = 'import scripts.checks'",
+            "def broken(:\n",
+        ):
+            with self.subTest(source=source):
+                self.assertFalse(imports_the_package(source))
+
+
+class PartitionTest(unittest.TestCase):
+    def _tree(self, files: dict[str, str]) -> pathlib.Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        _write(root, files)
+        return root
+
+    def test_each_file_goes_to_the_run_its_imports_need(self):
+        root = self._tree(
+            {
+                "scripts/__init__.py": "",
+                "scripts/a.py": "",
+                "scripts/checks/__init__.py": "",
+                "scripts/checks/c.py": "from .. import a\n",
+                "tests/test_bare.py": "import a\n",
+                "tests/test_pkg.py": "from scripts.checks import c\n",
+                "tests/fixtures/server.py": "",
+                "schemas/s.py": "",
+                "promptfoo/providers/p.py": "",
+            }
+        )
+        top, package, empty = partition(root)
+        self.assertEqual(
+            top,
+            [
+                "scripts/a.py",
+                "tests/fixtures/server.py",
+                "tests/test_bare.py",
+                "schemas/s.py",
+                "promptfoo/providers/p.py",
+            ],
+        )
+        self.assertEqual(
+            package,
+            ["scripts/checks/__init__.py", "scripts/checks/c.py", "tests/test_pkg.py"],
+        )
+        self.assertEqual(empty, [])
+
+    def test_a_directory_without_python_is_reported(self):
+        root = self._tree({"scripts/a.py": "", "tests/test_x.py": ""})
+        _, _, empty = partition(root)
+        self.assertEqual(empty, ["schemas", "promptfoo/providers"])
+
+    def test_the_directories_are_the_ones_check_7_compiles(self):
+        """A directory added there cannot be parsed but not type-checked."""
+        self.assertEqual(DIRECTORIES, COMPILED)
+
+    def test_the_repository_has_tests_in_both_runs(self):
+        """The anchor for the classification: if no test imported the package
+        any more, the partition would still work — but this file would no
+        longer prove it on the real tree."""
+        top, package, _ = partition(REPO_ROOT)
+        self.assertIn("tests/test_typecheck_gate.py", package)
+        self.assertIn("tests/test_smoke_target.py", top)
+
 
 class InvocationTest(unittest.TestCase):
     ROOT = pathlib.Path("/repo")
     CACHE = pathlib.Path("/tmp/cache")
 
     def _runs(self, environ=None):
-        runs = invocations(self.ROOT, ["scripts/a.py"], self.CACHE, environ or {})
+        runs = invocations(
+            self.ROOT,
+            ["scripts/a.py", "tests/test_bare.py"],
+            ["scripts/checks/c.py", "tests/test_pkg.py"],
+            self.CACHE,
+            environ or {},
+        )
         self.assertEqual(len(runs), 2)
         return runs
 
-    def test_the_scripts_see_their_siblings(self):
+    def test_the_top_level_run_sees_every_directory_as_sys_path_does(self):
         (_, argv, env), _ = self._runs()
-        self.assertEqual(env["MYPYPATH"], str(self.ROOT / "scripts"))
-        self.assertIn("scripts/a.py", argv)
+        expected = os.pathsep.join(str(self.ROOT / d) for d in DIRECTORIES)
+        self.assertEqual(env["MYPYPATH"], expected)
+        self.assertEqual(argv[-2:], ["scripts/a.py", "tests/test_bare.py"])
 
     def test_the_package_run_drops_a_mypypath_from_the_caller(self):
         """Kept, it would bring back the duplicate module (measured)."""
         _, (_, argv, env) = self._runs({"MYPYPATH": "/somewhere", "HOME": "/h"})
         self.assertNotIn("MYPYPATH", env)
         self.assertEqual(env["HOME"], "/h")
-        self.assertEqual(argv[-2:], ["-p", PACKAGE])
+        self.assertEqual(argv[-2:], ["scripts/checks/c.py", "tests/test_pkg.py"])
         self.assertIn("--follow-imports=silent", argv)
 
-    def test_the_scripts_run_does_not_silence_followed_imports(self):
+    def test_the_top_level_run_does_not_silence_followed_imports(self):
         (_, argv, _), _ = self._runs()
         self.assertNotIn("--follow-imports=silent", argv)
 
@@ -167,29 +279,27 @@ class InvocationTest(unittest.TestCase):
             self.assertEqual(env["PYTHONUTF8"], "1")
         self.assertEqual(len(set(caches)), 2)
 
-    def test_standalone_files_are_one_level_and_skip_the_package_marker(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            (root / "scripts" / "checks").mkdir(parents=True)
-            for rel in ("__init__.py", "b.py", "a.py", "checks/__init__.py"):
-                (root / "scripts" / rel).write_text("", encoding="utf-8")
-            self.assertEqual(standalone_files(root), ["scripts/a.py", "scripts/b.py"])
-
 
 class AnchorTest(unittest.TestCase):
     """Each anchor missing is a finding before mypy is ever started."""
 
-    def _tree(self, *, requirements=True, config=True, script=True):
+    FILES: ClassVar[dict[str, str]] = {
+        "scripts/a.py": "",
+        "scripts/checks/c.py": "",
+        "tests/test_x.py": "",
+        "schemas/s.py": "",
+        "promptfoo/providers/p.py": "",
+    }
+
+    def _tree(self, *, requirements=True, config=True, drop=()):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = pathlib.Path(tmp.name)
-        (root / "scripts").mkdir()
+        _write(root, {k: v for k, v in self.FILES.items() if k not in drop})
         if requirements:
             (root / REQUIREMENTS).write_text("mypy==2.4.1\n", encoding="utf-8")
         if config:
             (root / CONFIG).write_text("[mypy]\n", encoding="utf-8")
-        if script:
-            (root / "scripts" / "a.py").write_text("", encoding="utf-8")
         return root
 
     def test_without_requirements(self):
@@ -200,9 +310,13 @@ class AnchorTest(unittest.TestCase):
         with self.assertRaisesRegex(CheckFailed, "mypy.ini does not exist"):
             mypy_clean(self._tree(config=False))
 
-    def test_without_scripts(self):
-        with self.assertRaisesRegex(CheckFailed, "anchor gone"):
-            mypy_clean(self._tree(script=False))
+    def test_a_directory_without_python(self):
+        with self.assertRaisesRegex(CheckFailed, "no Python under schemas"):
+            mypy_clean(self._tree(drop=("schemas/s.py",)))
+
+    def test_without_the_package(self):
+        with self.assertRaisesRegex(CheckFailed, "no scripts/checks/"):
+            mypy_clean(self._tree(drop=("scripts/checks/c.py",)))
 
     def test_the_repository_carries_the_config(self):
         self.assertTrue((REPO_ROOT / CONFIG).is_file())
@@ -210,7 +324,7 @@ class AnchorTest(unittest.TestCase):
 
 @unittest.skipUnless(HAVE_MYPY, "mypy not installed")
 class RealMypyTest(unittest.TestCase):
-    """The real check, against a tree with both import models of `scripts/`."""
+    """The real check, against a tree with both import models of the repo."""
 
     SIBLING = "def answer() -> int:\n    return 42\n"
     SCRIPT = (
@@ -225,6 +339,14 @@ class RealMypyTest(unittest.TestCase):
         "from .. import script, sibling\n\n"
         "value: int = sibling.answer() + script.value\n"
     )
+    # Bare imports from two directories, as `test_smoke_target` imports
+    # `generate_schemas` from `schemas/`.
+    TEST_BARE = (
+        "import schema_tool\nimport sibling\n\n"
+        "value: int = sibling.answer() + schema_tool.width()\n"
+    )
+    # Through the package, as `test_checks_registry` imports `scripts.checks`.
+    TEST_PACKAGE = "from scripts.checks import check\n\nvalue: int = check.value\n"
 
     def _tree(self, **override):
         tmp = tempfile.TemporaryDirectory()
@@ -232,24 +354,27 @@ class RealMypyTest(unittest.TestCase):
         root = pathlib.Path(tmp.name)
         shutil.copy(REPO_ROOT / REQUIREMENTS, root / REQUIREMENTS)
         shutil.copy(REPO_ROOT / CONFIG, root / CONFIG)
-        files = {
-            "scripts/__init__.py": "",
-            "scripts/sibling.py": self.SIBLING,
-            "scripts/script.py": self.SCRIPT,
-            "scripts/checks/__init__.py": "",
-            "scripts/checks/check.py": self.CHECK,
-            **override,
-        }
-        for rel, text in files.items():
-            path = root / rel
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(textwrap.dedent(text), encoding="utf-8")
+        _write(
+            root,
+            {
+                "scripts/__init__.py": "",
+                "scripts/sibling.py": self.SIBLING,
+                "scripts/script.py": self.SCRIPT,
+                "scripts/checks/__init__.py": "",
+                "scripts/checks/check.py": self.CHECK,
+                "tests/test_bare.py": self.TEST_BARE,
+                "tests/test_package.py": self.TEST_PACKAGE,
+                "schemas/schema_tool.py": "def width() -> int:\n    return 1\n",
+                "promptfoo/providers/provider.py": "NAME: str = 'p'\n",
+                **override,
+            },
+        )
         return root
 
     def test_both_import_models_pass(self):
         message = mypy_clean(self._tree())
-        self.assertIn("clean: 2 standalone script(s)", message)
-        self.assertIn(f"package {PACKAGE}", message)
+        self.assertIn("clean: 5 top-level module(s)", message)
+        self.assertIn("3 file(s) of or importing the package", message)
 
     def test_a_type_error_in_a_script_is_found_and_located(self):
         root = self._tree(
@@ -261,14 +386,28 @@ class RealMypyTest(unittest.TestCase):
         self.assertIn("[return-value]", str(cm.exception))
         # The package run reaches the script too, and stays silent about it:
         # one error, reported once.
-        self.assertNotIn(f"package {PACKAGE}:", str(cm.exception))
+        self.assertNotIn("importing the package `scripts`:", str(cm.exception))
 
     def test_a_type_error_in_the_package_is_found(self):
         root = self._tree(**{"scripts/checks/check.py": "value: int = 'x'\n"})
         with self.assertRaises(CheckFailed) as cm:
             mypy_clean(root)
-        self.assertIn(f"package {PACKAGE}", str(cm.exception))
+        self.assertIn("importing the package `scripts`:", str(cm.exception))
         self.assertIn("scripts/checks/check.py:1", str(cm.exception))
+
+    def test_a_type_error_in_each_other_directory_is_found(self):
+        for rel in (
+            "tests/test_bare.py",
+            "tests/test_package.py",
+            "schemas/schema_tool.py",
+            "promptfoo/providers/provider.py",
+        ):
+            with self.subTest(file=rel):
+                root = self._tree(**{rel: "value: int = 'x'\n"})
+                with self.assertRaises(CheckFailed) as cm:
+                    mypy_clean(root)
+                self.assertIn(f"{rel}:1", str(cm.exception))
+                self.assertIn("[assignment]", str(cm.exception))
 
     def test_a_mypypath_in_the_environment_changes_nothing(self):
         root = self._tree()

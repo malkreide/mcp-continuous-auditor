@@ -178,6 +178,8 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(get_req.get_method(), "GET")
         self.assertIn("head=owner:improve/2026-07-13", get_req.full_url)
         self.assertEqual(post_req.get_method(), "POST")
+        if not isinstance(post_req.data, bytes):
+            self.fail(f"POST body is {type(post_req.data).__name__}, not bytes")
         payload = json.loads(post_req.data.decode())
         self.assertTrue(payload["draft"])
         self.assertEqual(payload["base"], "main")

@@ -30,6 +30,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 _HERE = Path(__file__).resolve().parent
 _SERVER_REF = os.environ.get("MCP_SERVER_IMPORT", "zurich_opendata_mcp.server:mcp")
@@ -104,12 +105,12 @@ def in_memory_client(server: object) -> object:
     )
 
 
-def _tools_of(listing: object) -> list:
+def _tools_of(listing: Any) -> list:
     """The tool list, however the client wrapped it.
 
     `mcp` 2.x returns a `ListToolsResult`; `fastmcp` returns a plain list.
     """
-    return list(getattr(listing, "tools", listing))  # type: ignore[arg-type]
+    return list(getattr(listing, "tools", listing))
 
 
 def output_schema_of(tool: object) -> dict | None:

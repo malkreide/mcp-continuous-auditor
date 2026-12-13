@@ -70,18 +70,18 @@ steps:
     status: mirrored
     by: "lint.yml::ruff::All gates (scripts/checks)"
     note: >-
-      Check 8 (scripts/checks/typecheck.py) runs mypy over scripts/ at the
-      version pinned in requirements-lint.txt, with mypy.ini. Two invocations
-      rather than the template's one `mypy .`, because scripts/ has two import
-      models — scripts that import their siblings by bare name, and the
-      `scripts.checks` package; the module docstring has the measurements. The
-      first run found nineteen errors, none a bug at runtime.
+      Check 8 (scripts/checks/typecheck.py) runs mypy at the version pinned in
+      requirements-lint.txt, with mypy.ini, over every directory check 7
+      compiles: scripts/, tests/, schemas/, promptfoo/providers. Two
+      invocations rather than the template's one `mypy .`, because the code has
+      two import models — modules imported by bare name from a directory on
+      `sys.path`, and the `scripts.checks` package; the module docstring has
+      the measurements. The first runs found 19 errors in scripts/ and 113 in
+      the rest, none a bug at runtime.
 
-      The scope is scripts/, where this entry located the gap. tests/, schemas/
-      and promptfoo/providers are not type-checked; a run over them reports
-      errors today. Until this entry was mirrored it read `gap`, and
-      `tests.yml::worker-tdd-demo` (strict mypy over examples/worker-tdd-demo,
-      since B4 of the OPS-005 self-audit) did not close it.
+      examples/worker-tdd-demo is not among them: `tests.yml::worker-tdd-demo`
+      runs its own strict mypy from its lockfile (B4 of the OPS-005 self-audit).
+      Until this entry was mirrored it read `gap`.
 
   "ci.yml.template::verify::Test":
     status: mirrored

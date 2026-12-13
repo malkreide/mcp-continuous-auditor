@@ -44,6 +44,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -323,7 +324,7 @@ class TheSummaryStep(unittest.TestCase):
         Collapsing the three states again at the last step is worse than not
         having separated them: this is where somebody reads and acts.
         """
-        cases = {
+        cases: dict[str, tuple[dict[str, Any], bool]] = {
             "drift": ({"latest": "v99.0.0", "exists": True}, True),
             "broken": ({"latest": "v3.0.0", "exists": False}, False),
             "unknown": ({"latest": None, "exists": None}, False),

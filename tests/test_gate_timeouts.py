@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "nightly-audit.sh"
@@ -48,6 +49,8 @@ def _extract_function(text: str, name: str) -> str:
 )
 class RunBoundedTest(unittest.TestCase):
     """Drive the real helper, not a copy of what it is supposed to do."""
+
+    body: ClassVar[str]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -99,6 +102,9 @@ class RunBoundedTest(unittest.TestCase):
 
 class EveryGateIsBoundedTest(unittest.TestCase):
     """Structural: no gate invocation may reach the target unbounded."""
+
+    text: ClassVar[str]
+    lines: ClassVar[list[str]]
 
     @classmethod
     def setUpClass(cls) -> None:

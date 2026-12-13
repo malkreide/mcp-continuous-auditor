@@ -40,9 +40,8 @@ class SkillInventoryTest(unittest.TestCase):
     def _listed(self, readme: Path) -> set[str]:
         text = readme.read_text(encoding="utf-8")
         block = re.search(r"^skills/\s+(.*?)(?=^\S)", text, re.M | re.S)
-        self.assertIsNotNone(
-            block, f"{readme.name}: no `skills/` entry in Project Structure"
-        )
+        if block is None:
+            self.fail(f"{readme.name}: no `skills/` entry in Project Structure")
         # Parentheticals are prose, not inventory ("(x absorbed the former y)").
         body = re.sub(r"\([^)]*\)", "", block.group(1))
         return {

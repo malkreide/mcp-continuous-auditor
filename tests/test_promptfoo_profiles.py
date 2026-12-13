@@ -140,7 +140,8 @@ class AssertionsThatCanRunTest(unittest.TestCase):
                 self.assertTrue((PF / path).is_file(), v)
                 js = (PF / path).read_text(encoding="utf-8")
                 exports = re.search(r"module\.exports\s*=\s*\{([^}]*)\}", js)
-                self.assertIsNotNone(exports, f"{path} exports nothing")
+                if exports is None:
+                    self.fail(f"{path} exports nothing")
                 exported = {n.strip() for n in exports.group(1).split(",")}
                 self.assertIn(fn, exported, f"{v}: not exported")
 

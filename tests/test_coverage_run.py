@@ -262,7 +262,7 @@ class CliTest(unittest.TestCase):
 
     def test_json_carries_the_coverage_block_and_every_target(self) -> None:
         orig = cr.run_probe
-        cr.run_probe = _runner({"a-mcp": 0, "b-mcp": 2})  # type: ignore[assignment]
+        cr.run_probe = _runner({"a-mcp": 0, "b-mcp": 2})
         self.addCleanup(lambda: setattr(cr, "run_probe", orig))
         rc, out = self._main(
             "--probe",

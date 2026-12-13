@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — check 8 runs mypy over `tests/`, `schemas/` and `promptfoo/providers` too
+
+Check 8 covered `scripts/` only, and its dogfood note said so. It now covers
+every directory check 7 compiles (`hygiene.COMPILED`). A directory added there
+is type-checked as well, and a test pins that the two lists are the same.
+
+* **The tests have both import models of `scripts/`.** Most put `scripts/` (or
+  `schemas/`, `promptfoo/providers/`) on `sys.path` and import by bare name.
+  Three import the package `scripts.checks`. Run together with `MYPYPATH`, mypy
+  stopped on the duplicate module, as it did for `scripts/checks` itself. Each
+  file now goes to the run its imports need: a file that imports `scripts` or
+  `scripts.<anything>` joins the package run, decided by parsing the file
+  rather than by a list. `MYPYPATH` of the other run holds all four
+  directories, as `sys.path` does at runtime. A duplicate module now comes
+  with a hint on its cause.
+* **`httpx` is not followed either**, like `mcp` and `fastmcp`. `tests.yml`
+  installs it and `lint.yml` does not; the fixtures import it. Measured in a
+  copy of the lint job: one `import-not-found` without this, none with it.
+* **The first run over the new directories found 113 errors, none of them a
+  bug at runtime.** Fixed in a separate commit, without weakening a test:
+  * 20 `# type: ignore` comments silenced nothing. No mypy run had ever
+    looked at `tests/`.
+  * Attributes set in `setUpClass` are now declared on the class.
+  * `assertIsNotNone(x)` followed by `x.attr` became
+    `if x is None: self.fail(...)` with the same message. Recorded request
+    bodies go through a `_body` helper the same way.
+  * `process_update` takes a `Replier` protocol, since it only replies.
+  * `pr_health._sleep` declares the signature a stand-in must accept.
+  * `HTTPError` stand-ins get a `Message`, as urllib attaches one.
+* **`tests/test_typecheck_gate.py`** grows to 37 tests. They cover the
+  partition, the import classification and a fixture tree with a bare-name
+  test and a package test. Seven mutations each turn it red, each of them also
+  in a test that runs the real mypy:
+  * the caller's `MYPYPATH` kept;
+  * the top-level run without `MYPYPATH`;
+  * the package run following loudly;
+  * the cache in the tree;
+  * the classification switched off;
+  * `MYPYPATH` holding `scripts` only;
+  * the directory list cut back to `scripts`.
+
+Not covered: `examples/worker-tdd-demo`, which `tests.yml` type-checks
+strictly from its own lockfile. Not enabled: `--strict`.
+
 ### Added — mypy over `scripts/`, as check 8
 
 `ci.yml.template` demands `mypy` of every target. This repository did not run
