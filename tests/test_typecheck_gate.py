@@ -173,6 +173,14 @@ class ExactPinsTest(unittest.TestCase):
         )
         self.assertEqual(twice, [])
 
+    def test_a_hashed_pin_carries_its_via_after_the_hashes(self) -> None:
+        """The format of the hash-locked file: the pin continues over its
+        hashes, and `# via` follows them on a line of its own."""
+        h = "sha256:" + "a" * 64
+        text = f"librt==0.17.0 \\\n    --hash={h} \\\n    --hash={h}\n    # via mypy\n"
+        pinned, _ = exact_pins(text)
+        self.assertEqual(pinned, {"librt": ("0.17.0", frozenset({"mypy"}))})
+
     def test_only_exact_pins_count(self) -> None:
         pinned, _ = exact_pins(
             "# x==1\npathspec>=1.0\nlibrt==0.17.0 ; python_version<'4'\n"
