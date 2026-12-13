@@ -190,12 +190,14 @@ def exact_pins(text: str) -> tuple[dict[str, tuple[str, frozenset[str]]], list[s
     Read through `lint_hashes`, the parser that follows pip: a pin's hashes
     continue its line, and its `# via` follows them on a line of its own
     (or ends the pin's line, in a file without hashes). Only `name==version`
-    pins count; `via` is empty for a package the file installs for itself.
+    pins count, and only without a marker: this check evaluates none, so a
+    pin that applies to some environments only would pass for all of them.
+    `via` is empty for a package the file installs for itself.
     """
     pinned: dict[str, tuple[str, frozenset[str]]] = {}
     twice: list[str] = []
     for req in lint_hashes.requirements(text):
-        if req.version is None:
+        if req.version is None or req.marker:
             continue
         if req.name in pinned:
             twice.append(req.name)

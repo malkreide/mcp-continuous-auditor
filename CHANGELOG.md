@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — fastmcp, httpx and their tree are locked too, and the test job installs nothing unverified
+
+`tests.yml` installed fastmcp and httpx unpinned, in a second call constrained
+to the lint pins. Everything they pulled in came from the index as it was that
+day. Now `requirements-test.txt` pins all of it with hashes: 63 pins, 791
+hashes. One call installs both locks.
+
+* **`requirements-test.in`** names what the test job needs beyond the lint
+  pins: fastmcp and httpx. **`requirements-test.txt`** is resolved from it,
+  never written by hand: `python scripts/lint_hashes.py compile` runs
+  `uv pip compile`, measured with uv 0.11.32, the version the demo job pins.
+  * The resolution is universal, for Python 3.11 and every later one on every
+    platform. Markers such as `; sys_platform == 'win32'` are in the file, and
+    pip evaluates them where it installs.
+  * The lint pins are its constraints, and each is left out of the output, so
+    every version is written down once.
+  * uv keeps the versions the lock has unless told otherwise:
+    `compile --upgrade-package fastmcp` moves one.
+  * uv lists the same files per version as PyPI's JSON API, measured for all 63
+    pins. `update` and `check` now cover both locks.
+* **One install call:** `pip install --require-hashes -r requirements-lint.txt
+  -r requirements-test.txt`. Every package of the job is pinned with `==`, so pip
+  has nothing left to pick around a pin.
+  * The quiet fallback described in the entry below is gone. A
+    typing-extensions pin one release behind no longer gets older pydantic and
+    anyio; the install stops with `ResolutionImpossible`.
+  * Measured with pip 24.0 and 26.2.2: the test lock alone, or with one line
+    missing, stops with "all requirements must have their versions pinned".
+  * The versions are the ones the two earlier calls resolved, measured in the
+    same fresh environments: fastmcp 4.2.9, mcp 2.3.0, httpx 0.29.0, pydantic
+    2.14.4.
+* **Check 9 holds both locks:**
+  * every pin exact and hashed; a package twice only under two different
+    markers;
+  * no package in both locks;
+  * every name of `requirements-test.in` pinned in the lock;
+  * in a workflow that installs a lock, every pip install reads locks only,
+    with `--require-hashes` and no package or other file by name. The test lock
+    goes on the same line as the lint lock, which pins what it leaves out;
+  * each lock installed somewhere.
+* **The parser reads markers.** Check 8 keeps ignoring a pin with a marker,
+  since it evaluates none. A file in a `# via` (`-r requirements-test.in`)
+  stays as written.
+* `lint_hashes.py constraints` is gone with the second call. The script is no
+  longer run by any workflow. `tests/test_gates_cp1252.py` therefore lists it
+  among the scripts it does not run, with the reason.
+* The comment in `mypy.ini` said tests.yml installs `mcp` 1.x. fastmcp 4.2.9
+  brings mcp 2.3.0. The comment now points to the lock instead of a version.
+* `tests/README.md` names the locked install next to `uv run --with fastmcp`.
+* **Tests:**
+  * `tests/test_lint_hashes.py` has 55 tests instead of 35: markers, the two
+    locks, the overlap, the input, the uv call, and the new install rules.
+  * The wiring tests of check 9 build a tree with both locks.
+
+Not covered: drift. The lock holds today's fastmcp until someone resolves it
+again, and nothing says when a new release is out. A weekly run like
+`audit-pin-drift.yml` could; that is a decision of its own.
+
 ### Changed — the lint pins are hash-locked, and check 9 holds every install to it
 
 `requirements-lint.txt` named versions. It now names bytes as well. Every pin

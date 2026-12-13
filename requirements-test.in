@@ -1,0 +1,21 @@
+# What tests.yml installs beyond requirements-lint.txt, before it is locked.
+# Without these, three test classes would skip, and the job fails a skip for a
+# missing dependency:
+#
+#   fastmcp -> tests/test_smoke_target.py (drives tests/fixtures/smoke_server.py)
+#   httpx   -> tests/fixtures/smoke_server.py
+#
+# requirements-test.txt is resolved from this file, never written by hand:
+#
+#     python scripts/lint_hashes.py compile
+#
+# uv resolves it for Python 3.11 and every later one, on every platform,
+# against the pins of requirements-lint.txt, which it leaves out, and writes
+# the hash of every file PyPI holds for each version. Versions the lock
+# already has stay, unless asked otherwise:
+#
+#     python scripts/lint_hashes.py compile --upgrade-package fastmcp
+#
+# Check 9 holds every name here pinned there.
+fastmcp
+httpx

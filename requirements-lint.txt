@@ -177,12 +177,12 @@ PyYAML==6.0.4 \
 # holds the list complete, each version as installed and each `# via` true: a
 # dependency a new mypy gains turns it red with the line to add.
 #
-# tests.yml installs fastmcp and httpx after this file, constrained to these
-# pins. pydantic and anyio ask for the newest typing-extensions. When a release
-# of theirs raises that floor past the pin below, pip does not stop: it picks
-# the newest pydantic and anyio that still accept the pin, and the tests run on
-# those (measured: pydantic 2.13.5 and anyio 4.14.2 against a pin one release
-# behind). Bump the pin here and update the hashes to move them forward.
+# tests.yml installs this file in one call with requirements-test.txt, which
+# pins fastmcp, httpx and what they pull in, except what is pinned here.
+# pydantic and anyio ask for the newest typing-extensions: should a release
+# pinned there need more than the pin below, the install stops with a conflict.
+# After a bump here, update the hashes and resolve the test lock against the
+# new pins: `python scripts/lint_hashes.py compile`.
 ast-serialize==0.13.1 \
     --hash=sha256:02686b281ec9b8e9614f6f0db27e12e4cac515f336c5d05b678bc9eb73ff2af5 \
     --hash=sha256:032b09d86c785c3984e975378b7861f2a68ac44e22ba7b07b93a536b2524eeb8 \
