@@ -37,8 +37,10 @@ import sys
 import tempfile
 import unittest
 import urllib.request
+from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, Literal
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -49,8 +51,13 @@ DIST = "zurich-opendata-mcp"
 
 
 def probe_metadata(
-    target, max_age_days=7.0, offline=False, timeout=1.0, now=None, index_url=None
-):
+    target: Path,
+    max_age_days: float = 7.0,
+    offline: bool = False,
+    timeout: float = 1.0,
+    now: datetime | None = None,
+    index_url: str | None = None,
+) -> rg.Report:
     """The merged probe at its metadata depth, in the shape these tests use.
 
     They predate the merge, when this was `release_gap.probe(target, ...)` with
@@ -73,7 +80,7 @@ def probe_metadata(
     )
 
 
-def as_dict(report):
+def as_dict(report: rg.Report) -> dict[str, Any]:
     return report.as_dict()
 
 
@@ -84,11 +91,16 @@ version = "{version}"
 """
 
 
-def payload(name: str) -> dict:
-    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+def payload(name: str) -> dict[str, Any]:
+    served: dict[str, Any] = json.loads(
+        (FIXTURES / f"{name}.json").read_text(encoding="utf-8")
+    )
+    return served
 
 
-def simple_payload(versions, yanked=(), dist="demo-mcp"):
+def simple_payload(
+    versions: Sequence[str], yanked: Collection[str] = (), dist: str = "demo-mcp"
+) -> dict[str, Any]:
     """A minimal PEP 691/700 Simple-API response, in the shape PyPI serves."""
     stem = dist.replace("-", "_")
     return {
@@ -103,7 +115,12 @@ def simple_payload(versions, yanked=(), dist="demo-mcp"):
     }
 
 
-def json_payload(versions, latest=None, yanked=(), dist="demo-mcp"):
+def json_payload(
+    versions: Sequence[str],
+    latest: str | None = None,
+    yanked: Collection[str] = (),
+    dist: str = "demo-mcp",
+) -> dict[str, Any]:
     """A minimal JSON-API response. `latest` defaults to the last version given."""
     stem = dist.replace("-", "_")
     return {
@@ -130,13 +147,19 @@ class stub_index:
     under test unexercised and assert only that the stub matches the assumption.
     """
 
-    def __init__(self, simple: dict | None = None, json_api: dict | None = None):
+    def __init__(
+        self,
+        simple: dict[str, Any] | None = None,
+        json_api: dict[str, Any] | None = None,
+    ) -> None:
         self._simple, self._json = simple, json_api
         # Which APIs were actually reached. An API that must not be consulted
         # cannot be tested for by its answer — only by its absence from here.
         self.seen: list[str] = []
 
-    def _get(self, url: str, timeout: float, accept: str | None = None):
+    def _get(
+        self, url: str, timeout: float, accept: str | None = None
+    ) -> tuple[Any, str, str]:
         which = "json" if "/pypi/" in url and url.endswith("/json") else "simple"
         self.seen.append(which)
         served = self._simple if which == "simple" else self._json
@@ -144,12 +167,12 @@ class stub_index:
             return None, "unreachable", "index unreachable: simulated"
         return served, "ok", ""
 
-    def __enter__(self):
+    def __enter__(self) -> stub_index:
         self._orig = rg._get
         rg._get = self._get
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> Literal[False]:
         rg._get = self._orig
         return False
 
@@ -187,7 +210,7 @@ def commit(repo: Path, subject: str, days_ago: float = 0.0) -> None:
 class ReleaseKeyTest(unittest.TestCase):
     """Ordering is narrow on purpose; it must not guess when it cannot parse."""
 
-    def test_plain_release_versions(self):
+    def test_plain_release_versions(self) -> None:
         self.assertEqual(rg.release_key("1.2.3"), (1, 2, 3))
         self.assertEqual(rg.release_key("v0.6.0"), (0, 6, 0))
 
@@ -197,17 +220,17 @@ class ReleaseKeyTest(unittest.TestCase):
             self.fail(f"{version} does not parse")
         return key
 
-    def test_orders_correctly(self):
+    def test_orders_correctly(self) -> None:
         self.assertGreater(self._key("0.6.0"), self._key("0.5.0"))
         self.assertGreater(self._key("1.0"), self._key("0.99.99"))
 
-    def test_unparseable_is_none_not_a_guess(self):
+    def test_unparseable_is_none_not_a_guess(self) -> None:
         self.assertIsNone(rg.release_key("not-a-version"))
         self.assertIsNone(rg.release_key(""))
 
 
 class ChangelogTest(unittest.TestCase):
-    def test_counts_only_the_unreleased_section(self):
+    def test_counts_only_the_unreleased_section(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "CHANGELOG.md").write_text(
@@ -222,7 +245,7 @@ class ChangelogTest(unittest.TestCase):
             )
             self.assertEqual(rg.count_changelog_unreleased(root), 2)
 
-    def test_empty_unreleased_block(self):
+    def test_empty_unreleased_block(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "CHANGELOG.md").write_text(
@@ -231,7 +254,7 @@ class ChangelogTest(unittest.TestCase):
             )
             self.assertEqual(rg.count_changelog_unreleased(root), 0)
 
-    def test_missing_file(self):
+    def test_missing_file(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(rg.count_changelog_unreleased(Path(d)), 0)
 
@@ -239,14 +262,14 @@ class ChangelogTest(unittest.TestCase):
 class UnreachablePypiTest(unittest.TestCase):
     """The property that matters most: silence is not a pass."""
 
-    def test_unreachable_index_is_not_ok(self):
+    def test_unreachable_index_is_not_ok(self) -> None:
         with tempfile.TemporaryDirectory() as d, stub_index():
             repo = make_repo(Path(d))
             report = probe_metadata(repo, max_age_days=7, offline=False, timeout=1)
             self.assertEqual(report.index_status, "unreachable")
             self.assertFalse(report.ok, "an unreachable index must not report success")
 
-    def test_report_says_the_comparison_did_not_happen(self):
+    def test_report_says_the_comparison_did_not_happen(self) -> None:
         """The merge changed the wording, not the property.
 
         `release_gap` printed `UNKNOWN`; the merged report says the same thing in
@@ -262,7 +285,7 @@ class UnreachablePypiTest(unittest.TestCase):
             self.assertNotIn("consistent", text)
             self.assertEqual(report.exit_code(), 127)
 
-    def test_yank_status_is_unavailable_not_healthy(self):
+    def test_yank_status_is_unavailable_not_healthy(self) -> None:
         """No index means no yank answer — never "nothing is yanked"."""
         with tempfile.TemporaryDirectory() as d, stub_index():
             repo = make_repo(Path(d))
@@ -271,7 +294,7 @@ class UnreachablePypiTest(unittest.TestCase):
 
 
 class OfflineTest(unittest.TestCase):
-    def test_offline_is_declared_and_not_a_failure(self):
+    def test_offline_is_declared_and_not_a_failure(self) -> None:
         """The repo is TAGGED here on purpose.
 
         `--offline` not being a failure is the only property under test, and an
@@ -291,14 +314,14 @@ class OfflineTest(unittest.TestCase):
 class PublishGapTest(unittest.TestCase):
     """A tag PyPI does not have — the maintainer already thinks it shipped."""
 
-    def _probe_with_pypi(self, repo: Path, pypi_version: str):
+    def _probe_with_pypi(self, repo: Path, pypi_version: str) -> rg.Report:
         versions = sorted(
             {"0.1.0", pypi_version}, key=lambda v: rg.release_key(v) or ()
         )
         with stub_index(simple_payload(versions), json_payload(versions, pypi_version)):
             return probe_metadata(repo, max_age_days=7, offline=False, timeout=1)
 
-    def test_tag_ahead_of_pypi_is_high_severity(self):
+    def test_tag_ahead_of_pypi_is_high_severity(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.6.0")
             run(repo, "git", "tag", "v0.6.0")
@@ -307,7 +330,7 @@ class PublishGapTest(unittest.TestCase):
             self.assertIn("PUBLISH_GAP", codes)
             self.assertEqual(codes["PUBLISH_GAP"].severity, "high")
 
-    def test_tag_matching_pypi_is_clean(self):
+    def test_tag_matching_pypi_is_clean(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.6.0")
             run(repo, "git", "tag", "v0.6.0")
@@ -316,13 +339,13 @@ class PublishGapTest(unittest.TestCase):
 
 
 class UnreleasedCommitsTest(unittest.TestCase):
-    def _probe(self, repo: Path, max_age_days: float = 7.0):
+    def _probe(self, repo: Path, max_age_days: float = 7.0) -> rg.Report:
         with stub_index(simple_payload(["0.1.0"]), json_payload(["0.1.0"])):
             return probe_metadata(
                 repo, max_age_days=max_age_days, offline=False, timeout=1
             )
 
-    def test_recent_housekeeping_is_not_a_finding(self):
+    def test_recent_housekeeping_is_not_a_finding(self) -> None:
         """Every repo is ahead of PyPI right after a merge. That is not news.
 
         It stopped being true of every KIND of commit — see the class below.
@@ -335,7 +358,7 @@ class UnreleasedCommitsTest(unittest.TestCase):
             report = self._probe(repo)
             self.assertNotIn("UNRELEASED", {f.code for f in report.findings})
 
-    def test_aged_user_facing_work_is_high(self):
+    def test_aged_user_facing_work_is_high(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.1.0")
             run(repo, "git", "tag", "v0.1.0")
@@ -346,7 +369,7 @@ class UnreleasedCommitsTest(unittest.TestCase):
             self.assertEqual(codes["UNRELEASED"].severity, "high")
             self.assertIn("user-facing", codes["UNRELEASED"].detail)
 
-    def test_aged_housekeeping_only_is_low(self):
+    def test_aged_housekeeping_only_is_low(self) -> None:
         """`docs:` sitting unreleased is a different fact from `fix:`."""
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.1.0")
@@ -366,7 +389,7 @@ class CommitKindBeatsAgeTest(unittest.TestCase):
     every one of those days is a day users run the behaviour the fix removed.
     """
 
-    def _probe(self, repo: Path, **over):
+    def _probe(self, repo: Path, **over: Any) -> rg.Report:
         with stub_index(simple_payload(["0.1.0"]), json_payload(["0.1.0"])):
             return probe_metadata(
                 repo, max_age_days=7.0, offline=False, timeout=1, **over
@@ -378,19 +401,19 @@ class CommitKindBeatsAgeTest(unittest.TestCase):
         commit(repo, subject, days_ago=days_ago)
         return repo
 
-    def test_a_fresh_fix_does_not_wait_for_the_seven_day_threshold(self):
+    def test_a_fresh_fix_does_not_wait_for_the_seven_day_threshold(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             report = self._probe(self._repo(d, "fix: a 404 on every station", 0.5))
             codes = {f.code: f for f in report.findings}
             self.assertIn("UNRELEASED", codes)
             self.assertEqual(codes["UNRELEASED"].severity, "high")
 
-    def test_a_fresh_docs_commit_still_waits(self):
+    def test_a_fresh_docs_commit_still_waits(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             report = self._probe(self._repo(d, "docs: fix a typo", 0.5))
             self.assertNotIn("UNRELEASED", {f.code for f in report.findings})
 
-    def test_a_breaking_change_is_reported_at_any_age_and_says_so(self):
+    def test_a_breaking_change_is_reported_at_any_age_and_says_so(self) -> None:
         """`feat!:` ignores both clocks: an unreleased breaking change is a
         change nobody downstream can plan around."""
         with tempfile.TemporaryDirectory() as d:
@@ -402,7 +425,7 @@ class CommitKindBeatsAgeTest(unittest.TestCase):
             self.assertEqual(codes["UNRELEASED"].severity, "high")
             self.assertIn("BREAKING", codes["UNRELEASED"].detail)
 
-    def test_the_footer_spelling_of_breaking_counts_too(self):
+    def test_the_footer_spelling_of_breaking_counts_too(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             report = self._probe(
                 self._repo(d, "refactor: rework BREAKING CHANGE api", 0.01)
@@ -411,7 +434,7 @@ class CommitKindBeatsAgeTest(unittest.TestCase):
             self.assertIn("UNRELEASED", codes)
             self.assertIn("BREAKING", codes["UNRELEASED"].detail)
 
-    def test_a_grace_period_can_be_asked_for_explicitly(self):
+    def test_a_grace_period_can_be_asked_for_explicitly(self) -> None:
         """The knob exists so the policy is a choice, not a hard-coded opinion."""
         with tempfile.TemporaryDirectory() as d:
             repo = self._repo(d, "fix: something", 0.5)
@@ -436,7 +459,7 @@ class NoTagsTest(unittest.TestCase):
     happened.
     """
 
-    def test_a_repository_with_no_tags_at_all_is_a_finding(self):
+    def test_a_repository_with_no_tags_at_all_is_a_finding(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.1.0")
             report = probe_metadata(repo, max_age_days=7, offline=True, timeout=1)
@@ -445,14 +468,14 @@ class NoTagsTest(unittest.TestCase):
             self.assertEqual(codes["NO_TAGS"].severity, "medium")
             self.assertFalse(report.ok, "an unanchored repository must not read as OK")
 
-    def test_a_tagged_repository_raises_nothing(self):
+    def test_a_tagged_repository_raises_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.1.0")
             run(repo, "git", "tag", "v0.1.0")
             report = probe_metadata(repo, max_age_days=7, offline=True, timeout=1)
             self.assertNotIn("NO_TAGS", {f.code for f in report.findings})
 
-    def test_a_shallow_clone_is_undeterminable_and_not_a_finding(self):
+    def test_a_shallow_clone_is_undeterminable_and_not_a_finding(self) -> None:
         """`git tag --list` SUCCEEDS with empty output in a --depth 1 clone.
 
         Without asking whether the checkout is shallow, that is indistinguishable
@@ -484,7 +507,7 @@ class NoTagsTest(unittest.TestCase):
             self.assertNotIn("NO_TAGS", {f.code for f in report.findings})
             self.assertIn("cannot be concluded", rg.render(report))
 
-    def test_missing_tags_are_reported_as_unknown(self):
+    def test_missing_tags_are_reported_as_unknown(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d))
             orig = rg.release_tags
@@ -504,7 +527,7 @@ class ConvergedIndexTest(unittest.TestCase):
     something if the agreeing case is quiet. This is that control.
     """
 
-    def _probe(self, repo_version="0.7.0", tag="v0.7.0"):
+    def _probe(self, repo_version: str = "0.7.0", tag: str = "v0.7.0") -> rg.Report:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version=repo_version)
             if tag:
@@ -514,14 +537,14 @@ class ConvergedIndexTest(unittest.TestCase):
             ):
                 return probe_metadata(repo, max_age_days=7, offline=False, timeout=1)
 
-    def test_agreement_is_ok_and_quiet(self):
+    def test_agreement_is_ok_and_quiet(self) -> None:
         report = self._probe()
         self.assertEqual(report.index_status, "ok")
         self.assertEqual(report.yank_source, "simple")
         self.assertEqual(report.index_version, "0.7.0")
         self.assertEqual([f.code for f in report.findings], [])
 
-    def test_historic_yanks_are_reported_without_being_a_finding(self):
+    def test_historic_yanks_are_reported_without_being_a_finding(self) -> None:
         """0.2.0–0.5.1 are withdrawn. That is history, not a defect in 0.7.0."""
         report = self._probe()
         self.assertEqual(
@@ -531,7 +554,7 @@ class ConvergedIndexTest(unittest.TestCase):
         self.assertNotIn("RELEASE_YANKED", {f.code for f in report.findings})
         self.assertIn("yanked release(s) on the index", rg.render(report))
 
-    def test_a_yanked_current_release_is_a_high_finding(self):
+    def test_a_yanked_current_release_is_a_high_finding(self) -> None:
         """The gap in words: "published and healthy" vs "published and pulled".
 
         Same converged pair of payloads, with the current release withdrawn on
@@ -571,7 +594,7 @@ class YankLagRegressionTest(unittest.TestCase):
     withdrawal was invisible either way.
     """
 
-    def _probe(self):
+    def _probe(self) -> rg.Report:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.7.0")
             run(repo, "git", "tag", "v0.7.0")
@@ -580,7 +603,7 @@ class YankLagRegressionTest(unittest.TestCase):
             ):
                 return probe_metadata(repo, max_age_days=7, offline=False, timeout=1)
 
-    def test_the_yanks_are_visible_at_all(self):
+    def test_the_yanks_are_visible_at_all(self) -> None:
         """The core of the finding: yank status must reach the report."""
         report = self._probe()
         self.assertEqual(
@@ -589,21 +612,23 @@ class YankLagRegressionTest(unittest.TestCase):
         )
         self.assertIn("0.2.0", rg.render(report))
 
-    def test_the_simple_api_is_the_one_believed(self):
+    def test_the_simple_api_is_the_one_believed(self) -> None:
         """Six versions the JSON API calls healthy, reported as yanked."""
         report = self._probe()
+        if report.json_view is None:
+            self.fail("the JSON API's view was not recorded")
         self.assertEqual(report.json_view.yanked, {})
         for version in ("0.2.0", "0.5.1"):
             self.assertIn(version, report.yanked)
 
-    def test_the_disagreement_is_declared_not_smoothed_over(self):
+    def test_the_disagreement_is_declared_not_smoothed_over(self) -> None:
         report = self._probe()
         self.assertEqual(report.yank_source, "unconfirmed")
         text = rg.render(report)
         self.assertIn("UNCONFIRMED", text)
         self.assertIn("0.2.0", report.yank_detail)
 
-    def test_a_lagging_yank_flag_does_not_turn_the_run_red(self):
+    def test_a_lagging_yank_flag_does_not_turn_the_run_red(self) -> None:
         """No finding is raised from a value that is still propagating."""
         report = self._probe()
         self.assertEqual([f.code for f in report.findings], [])
@@ -619,7 +644,7 @@ class PublishLagRegressionTest(unittest.TestCase):
     that had just succeeded, called a failure.
     """
 
-    def _probe(self, tag="v0.7.0", version="0.7.0"):
+    def _probe(self, tag: str = "v0.7.0", version: str = "0.7.0") -> rg.Report:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version=version)
             run(repo, "git", "tag", tag)
@@ -628,7 +653,7 @@ class PublishLagRegressionTest(unittest.TestCase):
             ):
                 return probe_metadata(repo, max_age_days=7, offline=False, timeout=1)
 
-    def test_no_publish_gap_is_claimed_from_a_stale_json_api(self):
+    def test_no_publish_gap_is_claimed_from_a_stale_json_api(self) -> None:
         report = self._probe()
         self.assertNotIn(
             "PUBLISH_GAP",
@@ -637,7 +662,7 @@ class PublishLagRegressionTest(unittest.TestCase):
         )
         self.assertTrue(report.ok)
 
-    def test_the_run_is_not_silently_green_either(self):
+    def test_the_run_is_not_silently_green_either(self) -> None:
         """Suppressing the false alarm must not become suppressing the fact."""
         report = self._probe()
         self.assertEqual(report.index_status, "unconfirmed")
@@ -647,7 +672,7 @@ class PublishLagRegressionTest(unittest.TestCase):
         self.assertIn("0.6.0", text)
         self.assertNotIn("release OK", text)
 
-    def test_a_tag_ahead_of_both_apis_is_still_a_publish_gap(self):
+    def test_a_tag_ahead_of_both_apis_is_still_a_publish_gap(self) -> None:
         """The suppression is narrow: divergence is not a blanket amnesty."""
         report = self._probe(tag="v0.9.0", version="0.9.0")
         codes = {f.code: f for f in report.findings}
@@ -660,21 +685,23 @@ class PublishLagRegressionTest(unittest.TestCase):
 class IndexPrecedenceTest(unittest.TestCase):
     """Simple first, JSON only as a fallback, and the report says which."""
 
-    def _probe(self, simple, json_api):
+    def _probe(
+        self, simple: dict[str, Any] | None, json_api: dict[str, Any] | None
+    ) -> rg.Report:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.7.0")
             run(repo, "git", "tag", "v0.7.0")
             with stub_index(simple, json_api):
                 return probe_metadata(repo, max_age_days=7, offline=False, timeout=1)
 
-    def test_json_only_is_used_and_flagged_as_the_weaker_source(self):
+    def test_json_only_is_used_and_flagged_as_the_weaker_source(self) -> None:
         report = self._probe(None, payload("zurich_json_converged"))
         self.assertEqual(report.index_status, "ok")
         self.assertEqual(report.yank_source, "json-fallback")
         self.assertEqual(report.index_version, "0.7.0")
         self.assertIn("not the one pip reads", rg.render(report))
 
-    def test_the_fallback_names_the_version_installs_land_on(self):
+    def test_the_fallback_names_the_version_installs_land_on(self) -> None:
         """The survivor is read from the view the yank flags came from.
 
         An unreadable `IndexView` is still a truthy object, so reading it off
@@ -690,13 +717,13 @@ class IndexPrecedenceTest(unittest.TestCase):
         self.assertIn("0.6.0", codes["RELEASE_YANKED"].detail)
         self.assertIn("JSON API fallback", codes["RELEASE_YANKED"].detail)
 
-    def test_simple_alone_is_enough_and_is_not_apologised_for(self):
+    def test_simple_alone_is_enough_and_is_not_apologised_for(self) -> None:
         report = self._probe(payload("zurich_simple_converged"), None)
         self.assertEqual(report.index_status, "ok")
         self.assertEqual(report.yank_source, "simple")
         self.assertEqual(report.index_version, "0.7.0")
 
-    def test_prereleases_do_not_become_the_latest_release(self):
+    def test_prereleases_do_not_become_the_latest_release(self) -> None:
         """Simple lists pre-releases; `info.version` does not. Measured on
         `pydantic`, which served `2.14.0a1` there against `2.13.4` here. Taking
         the last entry would report an alpha as what users install — and would
@@ -706,7 +733,7 @@ class IndexPrecedenceTest(unittest.TestCase):
         self.assertEqual(report.index_version, "0.7.0")
         self.assertEqual(report.index_status, "ok")
 
-    def test_a_partly_yanked_version_is_still_installable(self):
+    def test_a_partly_yanked_version_is_still_installable(self) -> None:
         """PEP 592 yanks files. One live wheel left means the version stands."""
         simple = simple_payload(["0.6.0", "0.7.0"])
         for entry in simple["files"]:
@@ -739,19 +766,21 @@ class SimpleHtmlTest(unittest.TestCase):
     every private index — which is what honouring `--index-url` requires.
     """
 
-    def _view(self, body: str, content_type: str = "text/html; charset=utf-8"):
+    def _view(
+        self, body: str, content_type: str = "text/html; charset=utf-8"
+    ) -> rg.IndexView:
         orig = urllib.request.urlopen
 
         class FakeResponse:
             headers = {"Content-Type": content_type}  # noqa: RUF012 - throwaway stub, not shared state
 
-            def read(self):
+            def read(self) -> bytes:
                 return body.encode("utf-8")
 
-            def __enter__(self):
+            def __enter__(self) -> FakeResponse:
                 return self
 
-            def __exit__(self, *exc):
+            def __exit__(self, *exc: object) -> Literal[False]:
                 return False
 
         urllib.request.urlopen = lambda *a, **k: FakeResponse()
@@ -760,14 +789,14 @@ class SimpleHtmlTest(unittest.TestCase):
         finally:
             urllib.request.urlopen = orig
 
-    def test_versions_are_derived_when_html_offers_no_versions_key(self):
+    def test_versions_are_derived_when_html_offers_no_versions_key(self) -> None:
         """PEP 700's `versions` is JSON-only. An empty list must not read as
         "this project has no releases"."""
         view = self._view(SIMPLE_HTML)
         self.assertTrue(view.readable, view.detail)
         self.assertEqual(view.versions, ["0.5.0", "0.6.0"])
 
-    def test_data_yanked_is_a_yank_even_with_no_reason(self):
+    def test_data_yanked_is_a_yank_even_with_no_reason(self) -> None:
         """PEP 592: the ATTRIBUTE is the yank, its value is an optional reason.
 
         Reading it as a truthy value would call every reasonless yank healthy —
@@ -778,18 +807,18 @@ class SimpleHtmlTest(unittest.TestCase):
         self.assertEqual(view.yanked["0.6.0"], "built from the wrong tag")
         self.assertNotIn("0.5.0", view.yanked)
 
-    def test_the_latest_installable_skips_the_yanked_release(self):
+    def test_the_latest_installable_skips_the_yanked_release(self) -> None:
         view = self._view(SIMPLE_HTML)
         self.assertEqual(view.latest, "0.6.0")
         self.assertEqual(view.latest_installable, "0.5.0")
 
-    def test_a_mislabelled_content_type_is_still_read(self):
+    def test_a_mislabelled_content_type_is_still_read(self) -> None:
         """Indexes that serve HTML as text/plain are common enough to survive."""
         view = self._view(SIMPLE_HTML, content_type="text/plain")
         self.assertTrue(view.readable, view.detail)
         self.assertEqual(view.versions, ["0.5.0", "0.6.0"])
 
-    def test_a_body_that_is_neither_is_unreachable_not_empty(self):
+    def test_a_body_that_is_neither_is_unreachable_not_empty(self) -> None:
         """An error page must never become an empty-but-successful answer."""
         view = self._view("upstream connect error", content_type="text/plain")
         self.assertFalse(view.readable)
@@ -811,7 +840,13 @@ class CustomIndexTest(unittest.TestCase):
     # spells "unreachable" — so the default cannot also be None.
     DEFAULT = object()
 
-    def _probe(self, index_url, simple=DEFAULT, json_api=None, tag="v0.7.0"):
+    def _probe(
+        self,
+        index_url: str,
+        simple: Any = DEFAULT,
+        json_api: dict[str, Any] | None = None,
+        tag: str = "v0.7.0",
+    ) -> tuple[rg.Report, stub_index]:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.7.0")
             if tag:
@@ -823,14 +858,16 @@ class CustomIndexTest(unittest.TestCase):
                 report = probe_metadata(repo, 7, False, 1, index_url=index_url)
         return report, stub
 
-    def test_pypi_org_is_never_asked_about_a_private_index_package(self):
+    def test_pypi_org_is_never_asked_about_a_private_index_package(self) -> None:
         report, stub = self._probe(
             self.PRIVATE, json_api=payload("zurich_json_converged")
         )
         self.assertEqual(stub.seen, ["simple"], "the JSON API must not be consulted")
+        if report.json_view is None:
+            self.fail("the JSON API's view was not recorded")
         self.assertEqual(report.json_view.status, rg.NOT_APPLICABLE)
 
-    def test_the_missing_cross_check_is_stated_not_silently_skipped(self):
+    def test_the_missing_cross_check_is_stated_not_silently_skipped(self) -> None:
         """A run with one opinion must not look like a run with two that agreed."""
         report, _ = self._probe(self.PRIVATE)
         self.assertEqual(report.index_status, "ok")
@@ -839,26 +876,26 @@ class CustomIndexTest(unittest.TestCase):
         self.assertIn("did not run", text)
         self.assertIn(self.PRIVATE, text)
 
-    def test_the_simple_answer_still_stands_on_its_own(self):
+    def test_the_simple_answer_still_stands_on_its_own(self) -> None:
         report, _ = self._probe(self.PRIVATE)
         self.assertEqual(report.index_version, "0.7.0")
         self.assertEqual(report.yank_source, "simple")
         self.assertIn("0.5.1", report.yanked)
         self.assertEqual([f.code for f in report.findings], [])
 
-    def test_unconfirmed_cannot_be_reached_without_a_second_opinion(self):
+    def test_unconfirmed_cannot_be_reached_without_a_second_opinion(self) -> None:
         """The status that exists to describe a disagreement needs two parties."""
         report, _ = self._probe(self.PRIVATE)
         self.assertNotEqual(report.index_status, "unconfirmed")
         self.assertNotEqual(report.yank_source, "unconfirmed")
 
-    def test_an_unreachable_private_index_says_there_was_no_fallback(self):
+    def test_an_unreachable_private_index_says_there_was_no_fallback(self) -> None:
         report, _ = self._probe(self.PRIVATE, simple=None)
         self.assertEqual(report.index_status, "unreachable")
         self.assertFalse(report.ok)
         self.assertIn("no JSON API to fall back to", report.index_detail)
 
-    def test_the_default_index_still_cross_checks(self):
+    def test_the_default_index_still_cross_checks(self) -> None:
         """The narrowing is conditional on the index, not a general retreat."""
         report, stub = self._probe(
             rg.DEFAULT_INDEX, json_api=payload("zurich_json_publish_lag")
@@ -866,13 +903,13 @@ class CustomIndexTest(unittest.TestCase):
         self.assertEqual(stub.seen, ["simple", "json"])
         self.assertEqual(report.index_status, "unconfirmed")
 
-    def test_the_index_url_reaches_the_json_output(self):
+    def test_the_index_url_reaches_the_json_output(self) -> None:
         report, _ = self._probe(self.PRIVATE)
         self.assertEqual(
             json.loads(json.dumps(as_dict(report)))["index_url"], self.PRIVATE
         )
 
-    def test_a_private_html_index_all_the_way_to_a_finding(self):
+    def test_a_private_html_index_all_the_way_to_a_finding(self) -> None:
         """The whole chain on the shape a private index actually has: PEP 503
         HTML, no PEP 700 `versions`, a yank with a reason and one without, and
         no JSON API anywhere. The individual pieces are tested above; this is
@@ -911,7 +948,7 @@ class CustomIndexTest(unittest.TestCase):
 
 
 class IsPypiTest(unittest.TestCase):
-    def test_matches_on_host_not_on_prefix(self):
+    def test_matches_on_host_not_on_prefix(self) -> None:
         for url in ("https://pypi.org/simple", "https://pypi.org/simple/"):
             self.assertTrue(rg.is_pypi(url), url)
         for url in (
@@ -923,14 +960,14 @@ class IsPypiTest(unittest.TestCase):
 
 
 class SimpleUrlTest(unittest.TestCase):
-    def test_the_name_is_normalised(self):
+    def test_the_name_is_normalised(self) -> None:
         """PEP 503: an index need only serve the normalised spelling, so passing
         the raw name through would 404 — reported as "never published"."""
         self.assertEqual(
             rg.simple_url("Foo.Bar_Baz"), "https://pypi.org/simple/foo-bar-baz/"
         )
 
-    def test_a_custom_index_is_honoured_with_or_without_a_slash(self):
+    def test_a_custom_index_is_honoured_with_or_without_a_slash(self) -> None:
         for base in (
             "https://pypi.example.com/simple",
             "https://pypi.example.com/simple/",
@@ -942,13 +979,13 @@ class SimpleUrlTest(unittest.TestCase):
 
 
 class VersionParsingTest(unittest.TestCase):
-    def test_prerelease_detection(self):
+    def test_prerelease_detection(self) -> None:
         for version in ("2.14.0a1", "1.0.0rc2", "1.0.dev1", "0.9.0-beta", "1.0b3"):
             self.assertTrue(rg.is_prerelease(version), version)
         for version in ("1.2.3", "0.7.0", "1.0.post1", "26.2"):
             self.assertFalse(rg.is_prerelease(version), version)
 
-    def test_version_from_filename(self):
+    def test_version_from_filename(self) -> None:
         cases = {
             "zurich_opendata_mcp-0.7.0.tar.gz": "0.7.0",
             "zurich_opendata_mcp-0.7.0-py3-none-any.whl": "0.7.0",
@@ -957,7 +994,7 @@ class VersionParsingTest(unittest.TestCase):
         for filename, expected in cases.items():
             self.assertEqual(rg.version_from_filename(filename, DIST), expected)
 
-    def test_unrecognised_filenames_are_none_not_a_guess(self):
+    def test_unrecognised_filenames_are_none_not_a_guess(self) -> None:
         self.assertIsNone(rg.version_from_filename("README.md", DIST))
         self.assertIsNone(rg.version_from_filename("noversion.tar.gz", DIST))
 
@@ -974,7 +1011,7 @@ class LiveDivergenceTest(unittest.TestCase):
     correct — the point is to observe, and observing needs the network.
     """
 
-    def test_report_what_the_two_apis_currently_say(self):
+    def test_report_what_the_two_apis_currently_say(self) -> None:
         simple = rg.fetch_simple(DIST, timeout=30)
         json_view = rg.fetch_json(DIST, timeout=30)
         self.assertTrue(simple.readable, simple.detail)
@@ -989,7 +1026,7 @@ class LiveDivergenceTest(unittest.TestCase):
         ):
             print("DIVERGENT — the probe reports this as UNCONFIRMED.")
 
-    def test_both_simple_flavours_agree_on_the_live_index(self):
+    def test_both_simple_flavours_agree_on_the_live_index(self) -> None:
         """The HTML parser against the same page PyPI serves as JSON.
 
         The fixtures prove the parser handles a page; only the live index proves
@@ -1010,7 +1047,7 @@ class LiveDivergenceTest(unittest.TestCase):
 
 
 class JsonOutputTest(unittest.TestCase):
-    def test_json_is_serialisable_and_complete(self):
+    def test_json_is_serialisable_and_complete(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d))
             out = as_dict(probe_metadata(repo, max_age_days=7, offline=True, timeout=1))
@@ -1029,7 +1066,7 @@ class JsonOutputTest(unittest.TestCase):
             ):
                 self.assertIn(key, round_tripped)
 
-    def test_yank_state_survives_the_json_round_trip(self):
+    def test_yank_state_survives_the_json_round_trip(self) -> None:
         """A consumer reading only this dict must be able to tell the difference."""
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.7.0")
@@ -1057,7 +1094,7 @@ class StaleArtifactTest(unittest.TestCase):
         repo.mkdir(parents=True)
         return artifact, repo
 
-    def test_identical_trees_do_not_diverge(self):
+    def test_identical_trees_do_not_diverge(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             artifact, repo = self._dirs(Path(d))
             for root in (artifact, repo):
@@ -1066,7 +1103,7 @@ class StaleArtifactTest(unittest.TestCase):
             self.assertFalse(diff.diverged)
             self.assertEqual(diff.compared, 1)
 
-    def test_a_changed_file_under_the_same_version_is_the_finding(self):
+    def test_a_changed_file_under_the_same_version_is_the_finding(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             artifact, repo = self._dirs(Path(d))
             (artifact / "server.py").write_text("TIMEOUT = 5\n", encoding="utf-8")
@@ -1075,7 +1112,7 @@ class StaleArtifactTest(unittest.TestCase):
             self.assertEqual(diff.differs, ["server.py"])
             self.assertTrue(diff.diverged)
 
-    def test_a_file_absent_from_the_artifact_is_a_divergence(self):
+    def test_a_file_absent_from_the_artifact_is_a_divergence(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             artifact, repo = self._dirs(Path(d))
             (repo / "tools.py").write_text("def x(): ...\n", encoding="utf-8")
@@ -1083,7 +1120,7 @@ class StaleArtifactTest(unittest.TestCase):
             self.assertEqual(diff.missing_in_artifact, ["tools.py"])
             self.assertTrue(diff.diverged)
 
-    def test_a_generated_module_only_in_the_wheel_is_not_a_divergence(self):
+    def test_a_generated_module_only_in_the_wheel_is_not_a_divergence(self) -> None:
         """setuptools-scm writes `_version.py` into the wheel and not the tree.
 
         Calling that a stale artifact would be a false accusation against every
@@ -1098,7 +1135,7 @@ class StaleArtifactTest(unittest.TestCase):
             self.assertEqual(diff.extra_in_artifact, ["_version.py"])
             self.assertFalse(diff.diverged)
 
-    def test_line_endings_alone_are_not_a_divergence(self):
+    def test_line_endings_alone_are_not_a_divergence(self) -> None:
         """True and useless: a wheel built on one platform, a checkout on another."""
         with tempfile.TemporaryDirectory() as d:
             artifact, repo = self._dirs(Path(d))
@@ -1106,7 +1143,7 @@ class StaleArtifactTest(unittest.TestCase):
             (repo / "server.py").write_bytes(b"x = 1\ny = 2\n")
             self.assertFalse(rg.compare_trees(artifact, repo).diverged)
 
-    def test_pycache_is_not_compared(self):
+    def test_pycache_is_not_compared(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             artifact, repo = self._dirs(Path(d))
             (artifact / "__pycache__").mkdir()
@@ -1115,7 +1152,9 @@ class StaleArtifactTest(unittest.TestCase):
             )
             self.assertFalse(rg.compare_trees(artifact, repo).diverged)
 
-    def _report(self, tree: rg.TreeDiff, installed="0.3.3", repo_v="0.3.3"):
+    def _report(
+        self, tree: rg.TreeDiff, installed: str = "0.3.3", repo_v: str = "0.3.3"
+    ) -> rg.Report:
         report = rg.Report(dist="demo-mcp")
         report.versions = rg.Versions(installed=installed, repo=repo_v, tag="")
         report.entrypoint = "demo-mcp"
@@ -1123,7 +1162,7 @@ class StaleArtifactTest(unittest.TestCase):
         report.tree = tree
         return report
 
-    def test_a_diverged_tree_raises_stale_artifact(self):
+    def test_a_diverged_tree_raises_stale_artifact(self) -> None:
         report = self._report(
             rg.TreeDiff(checked=True, compared=4, differs=["demo_mcp/server.py"])
         )
@@ -1131,12 +1170,12 @@ class StaleArtifactTest(unittest.TestCase):
         self.assertIn("STALE_ARTIFACT", codes)
         self.assertIn("demo_mcp/server.py", codes["STALE_ARTIFACT"].detail)
 
-    def test_a_comparison_that_did_not_happen_raises_nothing(self):
+    def test_a_comparison_that_did_not_happen_raises_nothing(self) -> None:
         """`checked` false is never read as `clean`."""
         report = self._report(rg.TreeDiff(checked=False, detail="no matching package"))
         self.assertNotIn("STALE_ARTIFACT", {f.code for f in rg.build_findings(report)})
 
-    def test_the_comparison_is_skipped_when_the_numbers_already_differ(self):
+    def test_the_comparison_is_skipped_when_the_numbers_already_differ(self) -> None:
         """STALE_ON_INDEX says it more directly from cheaper evidence."""
         report = rg.Report(dist="demo-mcp")
         report.versions = rg.Versions(installed="0.3.2", repo="0.3.3")
@@ -1148,7 +1187,7 @@ class StaleArtifactTest(unittest.TestCase):
         self.assertFalse(report.tree.checked)
         self.assertIn("already differ", report.tree.detail)
 
-    def test_the_checkout_layout_is_looked_for_in_both_places(self):
+    def test_the_checkout_layout_is_looked_for_in_both_places(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "src" / "demo_mcp").mkdir(parents=True)
@@ -1159,7 +1198,7 @@ class StaleArtifactTest(unittest.TestCase):
             self.assertEqual(rg.find_repo_package(root, "flat_mcp"), root / "flat_mcp")
             self.assertIsNone(rg.find_repo_package(root, "absent_mcp"))
 
-    def test_an_unpairable_package_reports_itself_as_not_compared(self):
+    def test_an_unpairable_package_reports_itself_as_not_compared(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             site = root / "site" / "demo_mcp"
@@ -1184,7 +1223,9 @@ class PinnedVersionTest(unittest.TestCase):
     release before it.
     """
 
-    def _probe(self, repo: Path, installer, pin: str):
+    def _probe(
+        self, repo: Path, installer: Callable[..., rg.Installed], pin: str
+    ) -> rg.Report:
         with stub_index(
             simple_payload(["0.1.0", "0.2.0"]),
             json_payload(["0.1.0", "0.2.0"], "0.2.0"),
@@ -1197,10 +1238,16 @@ class PinnedVersionTest(unittest.TestCase):
                 speaker=lambda *a, **k: {"tools": [], "error": ""},
             )
 
-    def test_the_pin_reaches_the_installer(self):
+    def test_the_pin_reaches_the_installer(self) -> None:
         seen = {}
 
-        def installer(dist, workdir, index_url, timeout, pin_version=""):
+        def installer(
+            dist: str,
+            workdir: Path,
+            index_url: str,
+            timeout: float,
+            pin_version: str = "",
+        ) -> rg.Installed:
             seen["pin"] = pin_version
             return rg.Installed(
                 True, version="0.2.0", entrypoint="/bin/demo", site="", tops=[]
@@ -1212,10 +1259,16 @@ class PinnedVersionTest(unittest.TestCase):
             self._probe(repo, installer, "0.2.0")
         self.assertEqual(seen["pin"], "0.2.0")
 
-    def test_a_venv_holding_another_version_makes_no_claim_at_all(self):
+    def test_a_venv_holding_another_version_makes_no_claim_at_all(self) -> None:
         """127, not 0 and not 2: the artifact under test is not the one named."""
 
-        def installer(dist, workdir, index_url, timeout, pin_version=""):
+        def installer(
+            dist: str,
+            workdir: Path,
+            index_url: str,
+            timeout: float,
+            pin_version: str = "",
+        ) -> rg.Installed:
             return rg.Installed(
                 True, version="0.1.0", entrypoint="/bin/demo", site="", tops=[]
             )
@@ -1227,12 +1280,18 @@ class PinnedVersionTest(unittest.TestCase):
         self.assertEqual(report.exit_code(), 127)
         self.assertIn("not the one named", report.harness_error)
 
-    def test_the_default_stays_unpinned(self):
+    def test_the_default_stays_unpinned(self) -> None:
         """Unpinned is the right question for a GATE: what does a user's
         `pip install` resolve to today."""
         seen = {}
 
-        def installer(dist, workdir, index_url, timeout, pin_version=""):
+        def installer(
+            dist: str,
+            workdir: Path,
+            index_url: str,
+            timeout: float,
+            pin_version: str = "",
+        ) -> rg.Installed:
             seen["pin"] = pin_version
             return rg.Installed(True, version="0.2.0", entrypoint="", site="", tops=[])
 
@@ -1244,7 +1303,7 @@ class PinnedVersionTest(unittest.TestCase):
 
 
 class NonPythonTargetTest(unittest.TestCase):
-    def test_missing_pyproject_cannot_run(self):
+    def test_missing_pyproject_cannot_run(self) -> None:
         """127, not 2.
 
         Before the merge this was exit 2, which meant "not a Python MCP repo".

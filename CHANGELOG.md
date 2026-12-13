@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — check 8 runs mypy `--strict`
+
+`mypy.ini` sets `strict = True`, and check 8 holds it there. The entry below
+closed with "Not enabled: `--strict`". It is now.
+
+* **The first strict run found 978 errors in the 113 files, 906 of them in
+  `tests/`.** None was a bug a run had hit. Fixed in two commits, without
+  weakening a test:
+  * 475 defs got `-> None`. Mechanical, at exactly the lines mypy named: a
+    script added it where the def's own body neither returns a value nor
+    yields. The 44 flagged defs that do were typed by hand.
+  * Helpers, fakes and stand-ins got parameter and return types. A stub that
+    replaces a module function is typed `Callable[..., T]`, because a precise
+    `Callable[[A, B], T]` cannot be assigned to a `def` whose parameters can be
+    passed by name.
+  * Bare generics (`dict`, `list`, `Popen`, `CompletedProcess`,
+    `TemporaryDirectory`) got their arguments, in annotations only. The sites
+    were picked from the syntax tree, so `isinstance(x, dict)` stayed as it
+    was.
+  * A decoded JSON or TOML value returned from a typed function is named once
+    with the type the signature already promised. No runtime check was added;
+    the claim is the one the signature made before.
+  * `--no-implicit-reexport`: tests reached `urllib`, `shutil`, `subprocess`
+    and `probe_provenance` through the module under test
+    (`tn.urllib.request`). They now import and patch those modules directly.
+    These are the same objects, so the patches act as before.
+    `published_probe` imports `shipped_probe` instead of reaching it as
+    `yank_probe.sp`.
+  * Where a typed helper exposed an Optional that a test dereferenced, the test
+    now fails with a message if it is None. Before, an `AttributeError` failed
+    it.
+  * `toolchain.py` imports the two Ruff modules inside each check, not through
+    a helper that returned the untyped module.
+  * `Launch.drain` defaults to `lambda: ""` instead of `None`, which is what
+    `start_listening` set on its no-listener path anyway. A default-argument
+    lambda became `functools.partial`.
+  * The FastMCP fixture's three decorators carry
+    `# type: ignore[untyped-decorator]`. `mypy.ini` skips FastMCP on purpose,
+    so to mypy its decorators are untyped.
+* **Check 8 refuses a config that is not strict** (`strict_verdict`). It
+  fails if `[mypy]` lacks `strict = True`, if a section switches one of strict's
+  flags back off, or if `ignore_errors` or `disable_error_code` appears anywhere.
+  An exception belongs on its line as `# type: ignore[code]`, where
+  `warn_unused_ignores` keeps it honest. The flag list is the pinned mypy's
+  own: a test holds it against `mypy --help`.
+* **`tests/test_typecheck_gate.py`** grows to 49 tests. Four weakenings
+  each turn check 8 red over the real repository:
+  * `strict` removed;
+  * one flag switched back off;
+  * `ignore_errors` in a section;
+  * an unannotated def in `tests/`.
+
+  Five mutations of the guard each turn the tests red.
+
+Not covered: the 21 `# type: ignore[...]` comments in the checked code, three
+of them new (the decorators above). Third-party code that `mypy.ini` skips
+(`mcp`, `fastmcp`, `httpx`) stays `Any`.
+
 ### Changed — check 8 runs mypy over `tests/`, `schemas/` and `promptfoo/providers` too
 
 Check 8 covered `scripts/` only, and its dogfood note said so. It now covers

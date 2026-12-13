@@ -72,12 +72,15 @@ steps:
     note: >-
       Check 8 (scripts/checks/typecheck.py) runs mypy at the version pinned in
       requirements-lint.txt, with mypy.ini, over every directory check 7
-      compiles: scripts/, tests/, schemas/, promptfoo/providers. Two
+      compiles: scripts/, tests/, schemas/, promptfoo/providers. Strict:
+      mypy.ini sets `strict = True`, and the check refuses a config that does
+      not or takes part of it back — stricter than the template asks of a
+      target, whose own config decides. Two
       invocations rather than the template's one `mypy .`, because the code has
       two import models — modules imported by bare name from a directory on
       `sys.path`, and the `scripts.checks` package; the module docstring has
       the measurements. The first runs found 19 errors in scripts/ and 113 in
-      the rest, none a bug at runtime.
+      the rest, none a bug at runtime; the first strict run another 978.
 
       examples/worker-tdd-demo is not among them: `tests.yml::worker-tdd-demo`
       runs its own strict mypy from its lockfile (B4 of the OPS-005 self-audit).

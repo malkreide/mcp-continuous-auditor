@@ -62,12 +62,12 @@ def _repo(
 class TestTheIncident(unittest.TestCase):
     """Both copies say v1.1.0 and only one has the retry policy."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
 
-    def _run(self, a: str, b: str):
+    def _run(self, a: str, b: str) -> vcp.Report:
         _repo(self.root, "swiss-environment-mcp", a)
         _repo(self.root, "fedlex-mcp", b)
         manifest = _manifest(
@@ -79,7 +79,7 @@ class TestTheIncident(unittest.TestCase):
         )
         return vcp.run(manifest, roots=[self.root])
 
-    def test_drift_under_one_marker_is_reported_twice(self):
+    def test_drift_under_one_marker_is_reported_twice(self) -> None:
         report = self._run(
             STALE.format(version="v1.1.0"), REPAIRED.format(version="v1.1.0")
         )
@@ -88,7 +88,7 @@ class TestTheIncident(unittest.TestCase):
         self.assertIn("MARKER_STALE", codes)
         self.assertEqual(report.exit_code(), vcp.EXIT_FINDINGS)
 
-    def test_the_marker_finding_says_why_the_drift_survived(self):
+    def test_the_marker_finding_says_why_the_drift_survived(self) -> None:
         report = self._run(
             STALE.format(version="v1.1.0"), REPAIRED.format(version="v1.1.0")
         )
@@ -97,7 +97,7 @@ class TestTheIncident(unittest.TestCase):
         self.assertIn("v1.1.0", stale.detail)
         self.assertIn("only one half is visible", stale.detail)
 
-    def test_the_drift_finding_prints_both_digests(self):
+    def test_the_drift_finding_prints_both_digests(self) -> None:
         report = self._run(
             STALE.format(version="v1.1.0"), REPAIRED.format(version="v1.1.0")
         )
@@ -107,14 +107,14 @@ class TestTheIncident(unittest.TestCase):
         self.assertIn("fedlex-mcp", drift.detail)
         self.assertIn("sha256:", drift.detail)
 
-    def test_identical_copies_are_green(self):
+    def test_identical_copies_are_green(self) -> None:
         same = REPAIRED.format(version="v1.1.0")
         report = self._run(same, same)
         self.assertEqual(report.findings, [])
         self.assertEqual(report.exit_code(), vcp.EXIT_GREEN)
         self.assertEqual(report.groups_compared, ["commons/sparql_client"])
 
-    def test_drift_with_different_markers_is_the_milder_finding(self):
+    def test_drift_with_different_markers_is_the_milder_finding(self) -> None:
         """Drift that announces itself is not the same defect."""
         report = self._run(
             STALE.format(version="v1.1.0"), REPAIRED.format(version="v1.2.0")
@@ -125,7 +125,7 @@ class TestTheIncident(unittest.TestCase):
         split = next(f for f in report.findings if f.code == "MARKER_SPLIT")
         self.assertEqual(split.severity, "low")
 
-    def test_a_whitespace_only_difference_is_still_drift_but_milder(self):
+    def test_a_whitespace_only_difference_is_still_drift_but_milder(self) -> None:
         """Byte identity is the contract; a stray newline still breaks it.
 
         The severity drops because a trailing newline is a different job from
@@ -137,7 +137,7 @@ class TestTheIncident(unittest.TestCase):
         self.assertEqual(drift.severity, "medium")
         self.assertIn("trailing whitespace", drift.detail)
 
-    def test_a_missing_marker_is_its_own_finding(self):
+    def test_a_missing_marker_is_its_own_finding(self) -> None:
         no_marker = '"""Shared client."""\n\n\ndef retry_delay(a):\n    return 1\n'
         report = self._run(no_marker, REPAIRED.format(version="v1.1.0"))
         codes = [f.code for f in report.findings]
@@ -148,12 +148,12 @@ class TestTheIncident(unittest.TestCase):
 
 
 class TestNothingIsSilentlyClean(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
 
-    def test_a_missing_checkout_is_unverified_not_green(self):
+    def test_a_missing_checkout_is_unverified_not_green(self) -> None:
         _repo(self.root, "fedlex-mcp", REPAIRED.format(version="v1.1.0"))
         manifest = _manifest(
             self.root,
@@ -169,7 +169,7 @@ class TestNothingIsSilentlyClean(unittest.TestCase):
         self.assertEqual(report.findings, [])
         self.assertEqual(report.exit_code(), vcp.EXIT_NOT_MEASURED)
 
-    def test_a_moved_file_is_a_loud_finding_about_the_mapping(self):
+    def test_a_moved_file_is_a_loud_finding_about_the_mapping(self) -> None:
         _repo(self.root, "a-mcp", REPAIRED.format(version="v1.1.0"))
         _repo(
             self.root,
@@ -189,7 +189,7 @@ class TestNothingIsSilentlyClean(unittest.TestCase):
         self.assertIn("mapping itself may be stale", unread.detail)
         self.assertEqual(report.exit_code(), vcp.EXIT_NOT_MEASURED)
 
-    def test_an_explicit_repo_path_is_honoured(self):
+    def test_an_explicit_repo_path_is_honoured(self) -> None:
         elsewhere = self.root / "elsewhere"
         _repo(elsewhere, "one", REPAIRED.format(version="v1.1.0"))
         _repo(elsewhere, "two", REPAIRED.format(version="v1.1.0"))
@@ -211,28 +211,28 @@ class TestNothingIsSilentlyClean(unittest.TestCase):
 
 
 class TestTheManifestIsLoud(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
 
-    def test_a_missing_manifest_cannot_run(self):
+    def test_a_missing_manifest_cannot_run(self) -> None:
         with self.assertRaises(vcp.ManifestError):
             vcp.run(self.root / "nope.toml")
 
-    def test_a_manifest_with_no_groups_cannot_run(self):
+    def test_a_manifest_with_no_groups_cannot_run(self) -> None:
         path = self.root / "vendored.toml"
         path.write_text("# nothing here\n", encoding="utf-8")
         with self.assertRaises(vcp.ManifestError):
             vcp.run(path)
 
-    def test_a_group_with_one_site_is_rejected(self):
+    def test_a_group_with_one_site_is_rejected(self) -> None:
         """A group with one site is always green and measures nothing."""
         manifest = _manifest(self.root, sites=[("malkreide/only", "src/pkg/x.py")])
         with self.assertRaisesRegex(vcp.ManifestError, "at least 2"):
             vcp.run(manifest)
 
-    def test_a_site_without_a_file_is_rejected(self):
+    def test_a_site_without_a_file_is_rejected(self) -> None:
         path = self.root / "vendored.toml"
         path.write_text(
             '[[group]]\nname = "g"\n\n[[group.site]]\nrepo = "a/b"\n\n'
@@ -242,7 +242,7 @@ class TestTheManifestIsLoud(unittest.TestCase):
         with self.assertRaisesRegex(vcp.ManifestError, "missing `file`"):
             vcp.run(path)
 
-    def test_a_bad_marker_pattern_is_reported_not_swallowed(self):
+    def test_a_bad_marker_pattern_is_reported_not_swallowed(self) -> None:
         _repo(self.root, "a-mcp", REPAIRED.format(version="v1.1.0"))
         _repo(self.root, "b-mcp", REPAIRED.format(version="v1.1.0"))
         manifest = _manifest(
@@ -259,23 +259,23 @@ class TestTheManifestIsLoud(unittest.TestCase):
 
 
 class TestCli(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
 
-    def test_a_bad_repo_path_argument_cannot_run(self):
+    def test_a_bad_repo_path_argument_cannot_run(self) -> None:
         with self.assertRaises(vcp.ManifestError):
             vcp._explicit(["no-equals-sign"])
 
-    def test_the_shipped_example_manifest_parses(self):
+    def test_the_shipped_example_manifest_parses(self) -> None:
         """The committed example is the format's only reference — it must load."""
         example = Path(__file__).resolve().parents[1] / "vendored.example.toml"
         groups = vcp.load_manifest(example)
         self.assertTrue(groups)
         self.assertGreaterEqual(len(groups[0].sites), vcp.MIN_SITES)
 
-    def test_main_returns_findings_exit_code(self):
+    def test_main_returns_findings_exit_code(self) -> None:
         _repo(self.root, "a-mcp", STALE.format(version="v1.1.0"))
         _repo(self.root, "b-mcp", REPAIRED.format(version="v1.1.0"))
         manifest = _manifest(
@@ -313,13 +313,13 @@ class TestTheProbeIsFindable(unittest.TestCase):
 
     ROOT = Path(__file__).resolve().parents[1]
 
-    def test_the_page_exists(self):
+    def test_the_page_exists(self) -> None:
         self.assertTrue((self.ROOT / "docs/probes/vendored-copy.md").is_file())
 
-    def test_the_index_links_to_it(self):
+    def test_the_index_links_to_it(self) -> None:
         index = (self.ROOT / "docs/probes/README.md").read_text(encoding="utf-8")
         self.assertIn("[vendored-copy.md](vendored-copy.md)", index)
 
-    def test_the_page_names_the_script(self):
+    def test_the_page_names_the_script(self) -> None:
         page = (self.ROOT / "docs/probes/vendored-copy.md").read_text(encoding="utf-8")
         self.assertIn("scripts/vendored_copy_probe.py", page)

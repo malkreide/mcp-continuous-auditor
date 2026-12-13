@@ -22,6 +22,7 @@ import json
 import os
 import sys
 import time
+from typing import Any
 
 MODE = os.environ.get("SHIPPED_FIXTURE_MODE", "ok")
 
@@ -50,7 +51,7 @@ TOOLS_REQUIRED = [
 ]
 
 
-def send(msg: dict) -> None:
+def send(msg: dict[str, Any]) -> None:
     sys.stdout.write(json.dumps(msg) + "\n")
     sys.stdout.flush()
 

@@ -18,14 +18,18 @@ Stdlib-only and offline.
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import lockfile_probe as lp  # noqa: E402
+import probe_provenance  # noqa: E402
 
 PYPROJECT_CAPPED = """\
 [project]
@@ -105,7 +109,7 @@ class Case(unittest.TestCase):
         # make the suite depend on a resolver's network access.
         self.kwargs = {"use_tools": False}
 
-    def run_probe(self, **kwargs) -> lp.Report:
+    def run_probe(self, **kwargs: Any) -> lp.Report:
         return lp.run(self.root, **{**self.kwargs, **kwargs})
 
     def codes(self, report: lp.Report) -> list[str]:
@@ -287,7 +291,9 @@ class ToolCheckTest(Case):
         """
         seen: list[list[str]] = []
 
-        def fake_run(argv, **kwargs):  # noqa: ANN001, ANN003
+        def fake_run(
+            argv: list[str], **kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
             seen.append(list(argv))
             raise AssertionError("not reached")
 
@@ -297,24 +303,24 @@ class ToolCheckTest(Case):
         ):
             with self.subTest(kind=kind):
                 seen.clear()
-                original_which, original_run = lp.shutil.which, lp.subprocess.run
-                lp.shutil.which = lambda _b: "/usr/bin/" + _b  # type: ignore[assignment]
-                lp.subprocess.run = fake_run  # type: ignore[assignment]
+                original_which, original_run = shutil.which, subprocess.run
+                shutil.which = lambda _b: "/usr/bin/" + _b  # type: ignore[assignment]
+                subprocess.run = fake_run  # type: ignore[assignment]
                 try:
                     lp.run_tool_check(kind, self.root, 5.0)
                 except AssertionError:
                     pass
                 finally:
-                    lp.shutil.which, lp.subprocess.run = original_which, original_run
+                    shutil.which, subprocess.run = original_which, original_run
                 self.assertEqual(seen[0], expected)
 
     def test_a_missing_tool_is_reported_not_counted_as_agreement(self) -> None:
-        original_which = lp.shutil.which
-        lp.shutil.which = lambda _b: None  # type: ignore[assignment]
+        original_which = shutil.which
+        shutil.which = lambda _b: None  # type: ignore[assignment]
         try:
             check = lp.run_tool_check("uv", self.root, 5.0)
         finally:
-            lp.shutil.which = original_which
+            shutil.which = original_which
         self.assertEqual(check.status, "unavailable")
         self.assertIn("never a pass", check.detail)
 
@@ -341,7 +347,7 @@ class ReportShapeTest(Case):
     def test_json_report_carries_provenance_and_both_specifiers(self) -> None:
         write(self.root, pyproject__toml=PYPROJECT_CAPPED, uv__lock=UV_LOCK_STALE)
         report = self.run_probe()
-        report.provenance = lp.probe_provenance.capture(self.root).recheck()
+        report.provenance = probe_provenance.capture(self.root).recheck()
         data = json.loads(json.dumps(report.as_dict()))
         self.assertEqual(data["probe"], "lockfile")
         self.assertIn("provenance", data)

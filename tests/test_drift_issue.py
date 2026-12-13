@@ -22,6 +22,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -101,7 +102,7 @@ class ClassifyTest(unittest.TestCase):
 class PlanTest(unittest.TestCase):
     MARKER = "<!-- live-probe-drift -->"
 
-    def _open(self) -> list[dict]:
+    def _open(self) -> list[dict[str, Any]]:
         """The guard's own open issue, as the REST API would return it."""
         return [{"number": 12, "body": f"head\n{self.MARKER}\nbody"}]
 
@@ -275,10 +276,12 @@ class ExecuteTest(unittest.TestCase):
     """The REST layer, with `_req` swapped for a recorder. No network."""
 
     def setUp(self) -> None:
-        self.calls: list[tuple[str, str, dict | None]] = []
+        self.calls: list[tuple[str, str, dict[str, Any] | None]] = []
         self._real = di._req
 
-        def fake(method: str, url: str, token: str, body: dict | None = None) -> dict:
+        def fake(
+            method: str, url: str, token: str, body: dict[str, Any] | None = None
+        ) -> dict[str, Any]:
             self.calls.append((method, url, body))
             return {"number": 99}
 
@@ -287,7 +290,7 @@ class ExecuteTest(unittest.TestCase):
     def tearDown(self) -> None:
         di._req = self._real
 
-    def _body(self, index: int) -> dict:
+    def _body(self, index: int) -> dict[str, Any]:
         """The JSON body of one recorded call. A call that sent none fails here
         instead of as a `TypeError` on the subscript."""
         body = self.calls[index][2]
@@ -295,7 +298,7 @@ class ExecuteTest(unittest.TestCase):
             self.fail(f"call {index} sent no body: {self.calls[index][:2]}")
         return body
 
-    def _kw(self) -> dict:
+    def _kw(self) -> dict[str, Any]:
         return {
             "repo": "o/r",
             "label": "schema-drift",

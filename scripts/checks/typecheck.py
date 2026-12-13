@@ -1,4 +1,4 @@
-"""mypy over every directory that carries Python, as check 8.
+"""mypy --strict over every directory that carries Python, as check 8.
 
 `ci.yml.template` ships a `Type-check` step to every target repo; until this
 check, the repository that ships it did not type-check its own code — the one
@@ -8,6 +8,15 @@ but not type-checked. The first runs found 19 errors in `scripts/` and 113
 in the rest, none of them a bug at runtime; 20 of the 113 were
 `# type: ignore` comments that silenced nothing, because no mypy run had ever
 looked at `tests/`.
+
+STRICT, AND HELD THERE. `mypy.ini` sets `strict = True`, and this check
+refuses a config that does not, or that takes part of it back in a section
+(`strict_verdict`): green under a lenient config would claim a check that was
+not made. The first strict run found 978 errors, 906 of them in `tests/` and
+475 a missing `-> None`; the rest were helpers and stubs without types, bare
+generics, a decoded JSON value returned as the type the signature promised,
+and tests reaching a module through the module under test
+(`tn.urllib.request`), which `--no-implicit-reexport` refuses.
 
 TWO INVOCATIONS, BECAUSE THE CODE HAS TWO IMPORT MODELS. A plain `mypy .`
 gets one of them wrong either way:
@@ -52,6 +61,7 @@ as in `ruff_gate`: what can go wrong hangs on an exit code and a text.
 from __future__ import annotations
 
 import ast
+import configparser
 import os
 import re
 import subprocess
@@ -76,6 +86,33 @@ MISSING = (
     "answer worse than none.\n  `pip install -r requirements-lint.txt` installs "
     "the pinned mypy and its stubs."
 )
+
+# What `--strict` switches on in the pinned mypy, in mypy.ini spelling, each
+# with the value that switches it back off. `implicit_reexport` is the one
+# spelled the other way round (`--no-implicit-reexport`). The list is mypy's,
+# not ours: `test_typecheck_gate` holds it against `mypy --help` of the
+# pinned version, so a mypy that adds a flag to `--strict` fails the test
+# instead of quietly widening the gap between this list and the real mode.
+STRICT_FLAGS: dict[str, bool] = {
+    "disallow_any_generics": False,
+    "disallow_subclassing_any": False,
+    "disallow_untyped_calls": False,
+    "disallow_untyped_defs": False,
+    "disallow_incomplete_defs": False,
+    "check_untyped_defs": False,
+    "disallow_untyped_decorators": False,
+    "warn_redundant_casts": False,
+    "warn_unused_ignores": False,
+    "warn_return_any": False,
+    "implicit_reexport": True,
+    "strict_equality": False,
+    "extra_checks": False,
+}
+# Not part of `--strict`, but each takes back what it gives: `ignore_errors`
+# silences a module whole, `disable_error_code` an error code everywhere it
+# is set. A single line that needs an exception says so where it is, with
+# `# type: ignore[code]` — which `warn_unused_ignores` keeps honest.
+SILENCERS = ("ignore_errors", "disable_error_code")
 
 PIN = re.compile(r"^\s*mypy\s*==\s*([0-9][^\s;]*)")
 VERSION = re.compile(r"^mypy (\S+)")
@@ -111,6 +148,52 @@ def version_verdict(pins: list[str], output: str, returncode: int) -> tuple[bool
             "installs the pinned one."
         )
     return True, f"mypy {pins[0]}, as pinned"
+
+
+def strict_verdict(config: str) -> tuple[bool, str]:
+    """Pure: `(green, message)` — does mypy.ini run mypy strict, everywhere?
+
+    `strict = True` in `[mypy]` is the switch. A section that turns one of
+    its flags back off, or silences errors wholesale, is a finding even with
+    the switch on: a green run would then describe a weaker check than its
+    label claims, the failure mode the config-file check above guards against.
+    """
+    name = CONFIG.as_posix()
+    parser = configparser.ConfigParser()
+    try:
+        parser.read_string(config)
+        if not parser.getboolean("mypy", "strict", fallback=False):
+            return False, (
+                f"{name} does not set `strict = True` in [mypy] — this check "
+                "would pass on mypy's lenient defaults and read as the strict one."
+            )
+        loosened = [
+            f"[{section}] {key} = {parser.get(section, key)}"
+            for section in parser.sections()
+            if section == "mypy" or section.startswith("mypy-")
+            for key, weak in STRICT_FLAGS.items()
+            if parser.has_option(section, key)
+            and parser.getboolean(section, key) is weak
+        ]
+    except (configparser.Error, ValueError) as exc:
+        return False, f"{name} could not be read as mypy reads it: {exc}"
+    silenced = [
+        f"[{section}] {key} = {parser.get(section, key)}"
+        for section in parser.sections()
+        if section == "mypy" or section.startswith("mypy-")
+        for key in SILENCERS
+        if parser.has_option(section, key)
+        and parser.get(section, key).strip().lower()
+        not in ("", "false", "0", "no", "off")
+    ]
+    if loosened or silenced:
+        return False, (
+            f"{name} sets `strict = True` and takes part of it back:\n  "
+            + "\n  ".join(loosened + silenced)
+            + "\n  A line that needs an exception says so where it is, with "
+            "`# type: ignore[code]`."
+        )
+    return True, "strict"
 
 
 def imports_the_package(source: str) -> bool:
@@ -235,7 +318,7 @@ def _mypy(argv: list[str], root: Path, env: dict[str, str]) -> tuple[int, str]:
     return done.returncode, done.stdout + done.stderr
 
 
-@register(8, "mypy, at the pinned version, passes over every Python directory")
+@register(8, "mypy --strict, at the pinned version, passes over every Python directory")
 def mypy_clean(root: Path) -> str:
     source = root / REQUIREMENTS
     if not source.is_file():
@@ -245,6 +328,9 @@ def mypy_clean(root: Path) -> str:
             f"{CONFIG.as_posix()} does not exist — without it mypy runs on its "
             "defaults, and a green run would describe a different check."
         )
+    ok, strict = strict_verdict((root / CONFIG).read_text(encoding="utf-8"))
+    if not ok:
+        raise CheckFailed(strict)
     top, package, empty = partition(root)
     if empty:
         raise CheckFailed(
@@ -272,4 +358,4 @@ def mypy_clean(root: Path) -> str:
     ok, message = verdict(results)
     if not ok:
         raise CheckFailed(message)
-    return f"{version}, {message}"
+    return f"{version}, {strict}, {message}"

@@ -16,7 +16,9 @@ import os
 import sys
 import unittest
 import unittest.mock
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -26,22 +28,24 @@ import telegram_intake as ti  # noqa: E402
 class FakeClient:
     """Records send_message / acknowledge calls; feeds canned updates."""
 
-    def __init__(self, updates: list[dict] | None = None) -> None:
+    def __init__(self, updates: list[dict[str, Any]] | None = None) -> None:
         self._updates = updates or []
-        self.sent: list[dict] = []
+        self.sent: list[dict[str, Any]] = []
         self.acked: list[int] = []
 
-    def get_updates(self, offset=None):  # noqa: ANN001
+    def get_updates(self, offset: int | None = None) -> list[dict[str, Any]]:
         return self._updates
 
     def acknowledge(self, last_update_id: int) -> None:
         self.acked.append(last_update_id)
 
-    def send_message(self, chat_id, text, reply_to=None):  # noqa: ANN001
+    def send_message(
+        self, chat_id: int | str, text: str, reply_to: int | None = None
+    ) -> None:
         self.sent.append({"chat_id": chat_id, "text": text, "reply_to": reply_to})
 
 
-def _msg(text: str, sender: int = 42, chat: int = 99, mid: int = 1) -> dict:
+def _msg(text: str, sender: int = 42, chat: int = 99, mid: int = 1) -> dict[str, Any]:
     return {
         "update_id": mid,
         "message": {
@@ -54,7 +58,7 @@ def _msg(text: str, sender: int = 42, chat: int = 99, mid: int = 1) -> dict:
 
 
 @contextlib.contextmanager
-def _env(**values: str):
+def _env(**values: str) -> Iterator[None]:
     keys = [
         "TELEGRAM_ALLOW_FROM",
         "GITHUB_REPOSITORY",
@@ -115,9 +119,11 @@ class RefValidationTest(unittest.TestCase):
 
 class AuditCommandTest(unittest.TestCase):
     def test_audit_files_issue(self) -> None:
-        captured: dict = {}
+        captured: dict[str, Any] = {}
 
-        def fake_create(repo, token, title, body, labels):  # noqa: ANN001
+        def fake_create(
+            repo: str, token: str, title: str, body: str, labels: list[str]
+        ) -> str:
             captured.update(repo=repo, title=title, body=body, labels=labels)
             return "https://github.com/x/y/issues/1"
 

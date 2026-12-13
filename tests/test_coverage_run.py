@@ -18,7 +18,9 @@ import json
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -40,11 +42,11 @@ def _repos(*names: str) -> Path:
     return root
 
 
-def _servers(*ids: str) -> dict:
+def _servers(*ids: str) -> dict[str, Any]:
     return {"servers": [{"id": i, "pypi_dist": i} for i in ids]}
 
 
-def _repositories(*ids: str) -> dict:
+def _repositories(*ids: str) -> dict[str, Any]:
     return {
         "repositories": [
             {"id": i, "repository": f"https://github.com/o/{i}", "archived": False}
@@ -53,10 +55,12 @@ def _repositories(*ids: str) -> dict:
     }
 
 
-def _runner(codes: dict[str, int], default: int = 0):
+def _runner(codes: dict[str, int], default: int = 0) -> Callable[..., tuple[int, str]]:
     """Ersetzt ``run_probe``: liefert je Ziel einen festen Exit-Code."""
 
-    def run(spec, target, extra, timeout):  # noqa: ANN001
+    def run(
+        spec: cr.ProbeSpec, target: str, extra: list[str], timeout: float
+    ) -> tuple[int, str]:
         key = Path(target).name
         return codes.get(key, codes.get(target, default)), f"stub:{key}"
 

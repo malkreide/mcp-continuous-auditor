@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 CYCLE = REPO / "deploy" / "microvm" / "run-audit-cycle.sh"
@@ -49,7 +50,7 @@ class AuditCycleTest(unittest.TestCase):
         p.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
         return f"bash {p}"
 
-    def _run(self, worker_cmd: str) -> subprocess.CompletedProcess:
+    def _run(self, worker_cmd: str) -> subprocess.CompletedProcess[str]:
         env = {
             "DROPBOX": str(self.dropbox),
             "BUDGET_STATE": str(self.state),
@@ -62,9 +63,10 @@ class AuditCycleTest(unittest.TestCase):
             ["bash", str(CYCLE)], env=env, capture_output=True, text=True, timeout=60
         )
 
-    def _last_run(self) -> dict:
+    def _last_run(self) -> dict[str, Any]:
         st = json.loads(self.state.read_text(encoding="utf-8"))
-        return st["runs"][-1]
+        last: dict[str, Any] = st["runs"][-1]
+        return last
 
     def test_worker_findings_outcome_is_recorded(self) -> None:
         worker = self._fake(

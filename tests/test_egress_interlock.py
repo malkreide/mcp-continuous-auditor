@@ -22,7 +22,7 @@ REPO = Path(__file__).resolve().parents[1]
 HELPER = REPO / "deploy" / "microvm" / "_egress-interlock.sh"
 
 
-def _resolve(env_overrides: dict[str, str]) -> subprocess.CompletedProcess:
+def _resolve(env_overrides: dict[str, str]) -> subprocess.CompletedProcess[str]:
     """Source the helper, call resolve_worker_run_as, print rc + RUN_AS."""
     script = (
         f'source "{HELPER}"; '

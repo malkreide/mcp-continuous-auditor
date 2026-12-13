@@ -147,7 +147,7 @@ def alert_verdict(*, finding: bool, incomplete: bool) -> str | None:
     return "false"
 
 
-def _fetch(probe: dict) -> Any:
+def _fetch(probe: dict[str, Any]) -> Any:
     url = probe["url"]
     method = probe.get("method", "GET").upper()
     body = probe.get("body")

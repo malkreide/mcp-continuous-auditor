@@ -62,16 +62,16 @@ def workflows(text: str = WORKFLOW) -> dict[str, str]:
 
 
 class RuffPinTest(unittest.TestCase):
-    def test_matching_pins_pass(self):
+    def test_matching_pins_pass(self) -> None:
         ok, message = crp.compare(REQUIREMENTS, PRECOMMIT, workflows())
         self.assertTrue(ok, message)
         self.assertIn("0.15.8", message)
 
-    def test_v_prefix_is_stripped_before_comparing(self):
+    def test_v_prefix_is_stripped_before_comparing(self) -> None:
         """`rev: v0.15.8` and `ruff==0.15.8` are the same version."""
         self.assertEqual(crp.precommit_pin(PRECOMMIT), "0.15.8")
 
-    def test_diverging_pins_are_reported(self):
+    def test_diverging_pins_are_reported(self) -> None:
         for source_pin, hook_rev in (("0.15.22", "v0.15.8"), ("0.15.8", "v0.15.22")):
             with self.subTest(source=source_pin, hook=hook_rev):
                 ok, message = crp.compare(
@@ -82,38 +82,38 @@ class RuffPinTest(unittest.TestCase):
                 self.assertFalse(ok)
                 self.assertTrue(message.startswith("DRIFT:"), message)
 
-    def test_missing_source_pin_is_a_finding(self):
+    def test_missing_source_pin_is_a_finding(self) -> None:
         """Without a pin the comparison did not happen — no silent pass."""
         unpinned = REQUIREMENTS.replace("ruff==0.15.8", "ruff")
         ok, message = crp.compare(unpinned, PRECOMMIT, workflows())
         self.assertFalse(ok)
         self.assertTrue(message.startswith("NO PIN:"), message)
 
-    def test_a_pin_only_in_a_comment_is_no_pin(self):
+    def test_a_pin_only_in_a_comment_is_no_pin(self) -> None:
         commented = "# ruff==0.15.8\nruff\n"
         self.assertIsNone(crp.requirements_pin(commented))
         ok, message = crp.compare(commented, PRECOMMIT, workflows())
         self.assertFalse(ok)
         self.assertIn("NO PIN:", message)
 
-    def test_two_versions_in_the_source_are_a_contradiction(self):
+    def test_two_versions_in_the_source_are_a_contradiction(self) -> None:
         two = REQUIREMENTS + "ruff==0.15.22\n"
         ok, message = crp.compare(two, PRECOMMIT, workflows())
         self.assertFalse(ok)
         self.assertIn("more than once", message)
 
-    def test_missing_hook_rev_is_a_finding(self):
+    def test_missing_hook_rev_is_a_finding(self) -> None:
         no_rev = PRECOMMIT.replace("    rev: v0.15.8\n", "")
         ok, message = crp.compare(REQUIREMENTS, no_rev, workflows())
         self.assertFalse(ok)
         self.assertTrue(message.startswith("NO PIN:"), message)
 
-    def test_missing_ruff_repo_entirely_is_a_finding(self):
+    def test_missing_ruff_repo_entirely_is_a_finding(self) -> None:
         ok, message = crp.compare(REQUIREMENTS, "repos: []\n", workflows())
         self.assertFalse(ok)
         self.assertTrue(message.startswith("NO PIN:"), message)
 
-    def test_rev_of_another_repo_is_not_mistaken_for_ruffs(self):
+    def test_rev_of_another_repo_is_not_mistaken_for_ruffs(self) -> None:
         """A second repo with its own `rev` must not skew the comparison."""
         with_other = (
             "repos:\n"
@@ -134,7 +134,7 @@ class RuffPinTest(unittest.TestCase):
 class SingleSourceTest(unittest.TestCase):
     """The workflows read the source; they never carry a number themselves."""
 
-    def test_a_workflow_pin_is_a_second_source_even_when_it_matches(self):
+    def test_a_workflow_pin_is_a_second_source_even_when_it_matches(self) -> None:
         """The copy is the defect, not the difference — it drifts later."""
         pinned = WORKFLOW.replace(
             "-r requirements-lint.txt pyyaml", "-r requirements-lint.txt ruff==0.15.8"
@@ -143,18 +143,18 @@ class SingleSourceTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("SECOND SOURCE: lint.yml", message)
 
-    def test_a_workflow_not_installing_from_the_source_is_not_wired(self):
+    def test_a_workflow_not_installing_from_the_source_is_not_wired(self) -> None:
         unwired = WORKFLOW.replace("-r requirements-lint.txt", "ruff")
         ok, message = crp.compare(REQUIREMENTS, PRECOMMIT, workflows(unwired))
         self.assertFalse(ok)
         self.assertIn("NOT WIRED: lint.yml", message)
 
-    def test_the_long_option_counts_as_wired(self):
+    def test_the_long_option_counts_as_wired(self) -> None:
         long_form = WORKFLOW.replace("-r ", "--requirement ")
         ok, message = crp.compare(REQUIREMENTS, PRECOMMIT, workflows(long_form))
         self.assertTrue(ok, message)
 
-    def test_every_finding_is_named_not_just_the_first(self):
+    def test_every_finding_is_named_not_just_the_first(self) -> None:
         """One run names all of them; otherwise every fix costs a round."""
         broken = {
             "lint.yml": WORKFLOW.replace("-r requirements-lint.txt", "ruff==0.15.8"),
@@ -174,13 +174,15 @@ class SingleSourceTest(unittest.TestCase):
 
 
 class RealRepoTest(unittest.TestCase):
-    def test_the_real_repo_files_agree(self):
+    def test_the_real_repo_files_agree(self) -> None:
         """The guard checks nothing if it does not fit the real files."""
         paths = [crp.REQUIREMENTS, crp.PRECOMMIT_CONFIG, *crp.PINNED_WORKFLOWS]
         for rel in paths:
             self.assertTrue((REPO_ROOT / rel).is_file(), f"{rel} missing")
 
-        read = lambda rel: (REPO_ROOT / rel).read_text(encoding="utf-8")  # noqa: E731
+        def read(rel: Path) -> str:
+            return (REPO_ROOT / rel).read_text(encoding="utf-8")
+
         ok, message = crp.compare(
             read(crp.REQUIREMENTS),
             read(crp.PRECOMMIT_CONFIG),

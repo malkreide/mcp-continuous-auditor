@@ -1349,7 +1349,7 @@ def main(argv: list[str] | None = None) -> int:
             print("portfolio: refused by the budget guard — not run", file=sys.stderr)
             return EXIT_INCOMPLETE
 
-    tmp: tempfile.TemporaryDirectory | None = None
+    tmp: tempfile.TemporaryDirectory[str] | None = None
     if args.workdir:
         workdir = Path(args.workdir)
         workdir.mkdir(parents=True, exist_ok=True)

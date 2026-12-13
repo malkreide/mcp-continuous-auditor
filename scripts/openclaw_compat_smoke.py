@@ -17,20 +17,22 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import TextIO
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 @contextmanager
-def local_model_catalog():
+def local_model_catalog() -> Iterator[str]:
     """An actual local catalog, never a paid provider or an inference endpoint."""
-    unexpected = []
+    unexpected: list[tuple[str, str]] = []
 
     class Catalog(BaseHTTPRequestHandler):
-        def do_GET(self):
+        def do_GET(self) -> None:
             if self.path != "/v1/models":
                 unexpected.append(("GET", self.path))
                 self.send_error(503)
@@ -49,11 +51,11 @@ def local_model_catalog():
             self.end_headers()
             self.wfile.write(body)
 
-        def do_POST(self):
+        def do_POST(self) -> None:
             unexpected.append(("POST", self.path))
             self.send_error(503, "Inference is forbidden in the compatibility smoke")
 
-        def log_message(self, *args):
+        def log_message(self, fmt: str, *args: object) -> None:
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Catalog)
@@ -99,7 +101,7 @@ def main() -> None:
             "PYTHONUTF8": "1",
         }
 
-        def run(*args, ok=True):
+        def run(*args: str, ok: bool = True) -> subprocess.CompletedProcess[str]:
             result = subprocess.run(
                 [cli, *args], env=env, text=True, capture_output=True, timeout=90
             )
@@ -141,7 +143,7 @@ def main() -> None:
         run("cron", "create", "--help")
         run("cron", "edit", "--help")
 
-        def stop(process):
+        def stop(process: subprocess.Popen[bytes]) -> None:
             if process.poll() is None:
                 os.killpg(process.pid, signal.SIGTERM)
                 try:
@@ -150,7 +152,7 @@ def main() -> None:
                     os.killpg(process.pid, signal.SIGKILL)
                     process.wait(timeout=10)
 
-        def start(log):
+        def start(log: TextIO) -> subprocess.Popen[bytes]:
             process = subprocess.Popen(
                 [cli, "gateway", "run"],
                 env=env,

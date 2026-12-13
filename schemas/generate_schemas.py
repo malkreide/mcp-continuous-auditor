@@ -105,7 +105,7 @@ def in_memory_client(server: object) -> object:
     )
 
 
-def _tools_of(listing: Any) -> list:
+def _tools_of(listing: Any) -> list[Any]:
     """The tool list, however the client wrapped it.
 
     `mcp` 2.x returns a `ListToolsResult`; `fastmcp` returns a plain list.
@@ -113,7 +113,7 @@ def _tools_of(listing: Any) -> list:
     return list(getattr(listing, "tools", listing))
 
 
-def output_schema_of(tool: object) -> dict | None:
+def output_schema_of(tool: object) -> dict[str, Any] | None:
     """A tool's output schema under either spelling.
 
     `mcp` 2.x uses `output_schema`, `fastmcp` uses `outputSchema`. Both are read
@@ -122,10 +122,10 @@ def output_schema_of(tool: object) -> dict | None:
     return getattr(tool, "outputSchema", None) or getattr(tool, "output_schema", None)
 
 
-async def _collect() -> dict[str, dict]:
+async def _collect() -> dict[str, dict[str, Any]]:
     """Return {tool_name: output_schema} for every tool that declares one."""
     mcp = _load_server()
-    schemas: dict[str, dict] = {}
+    schemas: dict[str, dict[str, Any]] = {}
     async with in_memory_client(mcp) as client:  # type: ignore[attr-defined]
         for tool in _tools_of(await client.list_tools()):
             schema = output_schema_of(tool)
@@ -134,7 +134,7 @@ async def _collect() -> dict[str, dict]:
     return schemas
 
 
-def _serialize(schema: dict) -> str:
+def _serialize(schema: dict[str, Any]) -> str:
     # Stable, diff-friendly output: sorted keys, trailing newline.
     return json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 

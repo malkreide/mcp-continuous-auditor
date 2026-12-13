@@ -20,6 +20,7 @@ import json
 import os
 import sys
 import time
+from typing import Any
 
 LATENCY = float(os.environ.get("BOOT_FIXTURE_LATENCY", "0.4"))
 
@@ -29,7 +30,7 @@ TOOLS = [
 ]
 
 
-def reply(ident: object, result: dict) -> None:
+def reply(ident: object, result: dict[str, Any]) -> None:
     sys.stdout.write(
         json.dumps({"jsonrpc": "2.0", "id": ident, "result": result}) + "\n"
     )

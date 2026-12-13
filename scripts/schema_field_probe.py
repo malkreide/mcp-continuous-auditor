@@ -465,7 +465,8 @@ def http_get(url: str, limit: int, timeout: int = DEFAULT_TIMEOUT) -> bytes:
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 (manifest URLs)
-            return response.read(limit)
+            body: bytes = response.read(limit)
+            return body
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         raise SourceError(f"{type(exc).__name__}: {exc}") from exc
 

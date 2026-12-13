@@ -51,7 +51,7 @@ class SkillInventoryTest(unittest.TestCase):
     def _on_disk(self) -> set[str]:
         return {p.name for p in (ROOT / "skills").iterdir() if p.is_dir()}
 
-    def test_every_skill_on_disk_is_listed(self):
+    def test_every_skill_on_disk_is_listed(self) -> None:
         for readme in READMES:
             with self.subTest(readme=readme.name):
                 missing = self._on_disk() - self._listed(readme)
@@ -59,7 +59,7 @@ class SkillInventoryTest(unittest.TestCase):
                     missing, set(), f"{readme.name} omits skills that exist: {missing}"
                 )
 
-    def test_every_listed_skill_exists(self):
+    def test_every_listed_skill_exists(self) -> None:
         """The direction that sends a reader to a path that is not there."""
         for readme in READMES:
             with self.subTest(readme=readme.name):
@@ -78,7 +78,7 @@ class ScriptPathTest(unittest.TestCase):
     merge did. This is the cheap guard against repeating it.
     """
 
-    def test_named_scripts_exist(self):
+    def test_named_scripts_exist(self) -> None:
         for readme in READMES:
             with self.subTest(readme=readme.name):
                 named = set(

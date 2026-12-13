@@ -161,7 +161,7 @@ class ResultShapeTest(unittest.TestCase):
         class Strict:
             output_schema = {"ok": True}  # noqa: RUF012 - throwaway stub, not shared state
 
-            def __getattr__(self, item: str):
+            def __getattr__(self, item: str) -> None:
                 raise AttributeError(item)
 
         self.assertEqual(gs.output_schema_of(Strict()), {"ok": True})

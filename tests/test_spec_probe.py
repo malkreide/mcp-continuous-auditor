@@ -38,6 +38,7 @@ import unittest
 import unittest.mock
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -47,7 +48,9 @@ REPO = Path(__file__).resolve().parents[1]
 TODAY = date(2026, 8, 5)
 
 
-def _reply(status: int = 200, payload: object = None, headers: dict | None = None):
+def _reply(
+    status: int = 200, payload: object = None, headers: dict[str, Any] | None = None
+) -> sp.WireReply:
     return sp.WireReply(status, headers or {}, json.dumps(payload or {}), payload)
 
 
@@ -531,7 +534,7 @@ class WireTest(unittest.TestCase):
 
 
 class ClassifyTest(unittest.TestCase):
-    def _report(self, **kw) -> sp.Report:
+    def _report(self, **kw: Any) -> sp.Report:
         report = sp.Report(target="/tmp/x", today=TODAY, until=date(2027, 7, 28), **kw)
         sp.classify(report)
         return report

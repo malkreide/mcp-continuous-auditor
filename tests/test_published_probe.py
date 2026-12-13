@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -27,7 +28,7 @@ def measured(
     findings: list[pp.Finding] | None = None,
     installed: str = "1.2.3",
     mentions_ua: bool = True,
-    **over,
+    **over: Any,
 ) -> pp.Result:
     """A Result as `probe()` would leave it, without a venv or an index."""
     result = pp.Result(
@@ -442,7 +443,7 @@ class EntrypointListingTest(unittest.TestCase):
     der Sonde. Die schlimmere Richtung von «nicht hingesehen = nichts da».
     """
 
-    def _smoke(self, payload: dict) -> pp.Smoke:
+    def _smoke(self, payload: dict[str, Any]) -> pp.Smoke:
         orig = pp._run
         pp._run = lambda *a, **k: payload
         self.addCleanup(lambda: setattr(pp, "_run", orig))
@@ -486,7 +487,7 @@ class WatchTest(unittest.TestCase):
 
     FIXTURE = Path(__file__).resolve().parent / "fixtures" / "published_smoke_server.py"
 
-    def _watch(self, mode: str, seconds: float = 3.0):
+    def _watch(self, mode: str, seconds: float = 3.0) -> tuple[str, int | None]:
         text, code, error = pp.watch(
             [sys.executable, str(self.FIXTURE), mode],
             Path(self.FIXTURE).parent,
@@ -532,7 +533,7 @@ class WatchTest(unittest.TestCase):
 
 def caps(
     requires: list[str], imported: set[str], versions: dict[str, list[str] | None]
-):
+) -> list[pp.Cap]:
     return pp.dependency_caps(requires, imported, DIST, lambda n: versions.get(n))
 
 
@@ -642,7 +643,7 @@ class ManifestTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def _manifest(self, servers: list[dict]) -> Path:
+    def _manifest(self, servers: list[dict[str, Any]]) -> Path:
         p = Path(self.tmp.name) / "manifest.json"
         p.write_text(json.dumps({"servers": servers}), encoding="utf-8")
         return p

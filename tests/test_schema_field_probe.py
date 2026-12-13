@@ -24,7 +24,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -74,14 +76,14 @@ def make_target(tmp: Path, *, source: str, manifest: str = MANIFEST) -> Path:
     return root
 
 
-def fetch(body: bytes):
+def fetch(body: bytes) -> Callable[[str, int], bytes]:
     return lambda url, limit: body[:limit]
 
 
 class NormaliseTest(unittest.TestCase):
     """The form two spellings of one column share."""
 
-    def test_case_and_separators_collapse(self):
+    def test_case_and_separators_collapse(self) -> None:
         self.assertEqual(sfp.normalise("Schulgemeinde"), sfp.normalise("schulgemeinde"))
         self.assertEqual(
             sfp.normalise("gebiet_Bezeichnung"), sfp.normalise("gebiet_bezeichnung")
@@ -91,31 +93,33 @@ class NormaliseTest(unittest.TestCase):
             sfp.normalise("staatsangehoerigkeit_iso2_code"),
         )
 
-    def test_different_columns_stay_different(self):
+    def test_different_columns_stay_different(self) -> None:
         self.assertNotEqual(sfp.normalise("anzahl"), sfp.normalise("anzahl_total"))
 
 
 class ExtractionTest(unittest.TestCase):
     """What is read out of the declared symbol, and in which form."""
 
-    def _keys(self, source: str, symbol: str = "search_schulgemeinde", **kw):
+    def _keys(
+        self, source: str, symbol: str = "search_schulgemeinde", **kw: Any
+    ) -> tuple[list[sfp.KeyRead], str | None]:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=source)
             site = sfp.Site(file="src/pkg/datasets.py", symbol=symbol, **kw)
             return sfp.read_site_keys(root, site)
 
-    def test_subscripts_and_get_are_both_collected_and_told_apart(self):
+    def test_subscripts_and_get_are_both_collected_and_told_apart(self) -> None:
         keys, why = self._keys(SOURCE_DRIFTED)
         self.assertIsNone(why)
         forms = {k.name: k.form for k in keys}
         self.assertEqual(forms["Schulgemeinde"], "get")
         self.assertEqual(forms["BFS_Nr"], "subscript")
 
-    def test_ignore_removes_a_declared_non_field(self):
+    def test_ignore_removes_a_declared_non_field(self) -> None:
         keys, _ = self._keys(SOURCE_DRIFTED, ignore=("BFS_Nr",))
         self.assertNotIn("BFS_Nr", {k.name for k in keys})
 
-    def test_a_method_resolves_as_well_as_a_function(self):
+    def test_a_method_resolves_as_well_as_a_function(self) -> None:
         source = (
             "class Client:\n"
             "    def search_schulgemeinde(self, r):\n"
@@ -125,39 +129,41 @@ class ExtractionTest(unittest.TestCase):
         self.assertIsNone(why)
         self.assertEqual([k.name for k in keys], ["schulgemeinde"])
 
-    def test_a_missing_symbol_is_a_reason_not_an_empty_list(self):
+    def test_a_missing_symbol_is_a_reason_not_an_empty_list(self) -> None:
         keys, why = self._keys(SOURCE_DRIFTED, symbol="does_not_exist")
         self.assertEqual(keys, [])
+        if why is None:
+            self.fail("a missing symbol must come with a reason")
         self.assertIn("has no symbol", why)
 
 
 class SourceReadingTest(unittest.TestCase):
     """The live half: a header row, or a stated reason there is none."""
 
-    def _dataset(self, fmt="csv", **kw):
+    def _dataset(self, fmt: str = "csv", **kw: Any) -> sfp.Dataset:
         return sfp.Dataset(
             id="d", url="https://example.invalid/x", fmt=fmt, sites=(), **kw
         )
 
-    def test_csv_header_with_a_declared_delimiter(self):
+    def test_csv_header_with_a_declared_delimiter(self) -> None:
         fields, delimiter = sfp.fields_from_csv(
             LIVE_HEADER, self._dataset(delimiter=";")
         )
         self.assertEqual(fields, ["schulgemeinde", "bfs_nr", "anzahl"])
         self.assertEqual(delimiter, ";")
 
-    def test_the_delimiter_is_sniffed_and_reported(self):
+    def test_the_delimiter_is_sniffed_and_reported(self) -> None:
         fields, delimiter = sfp.fields_from_csv(b"a,b,c\n1,2,3\n", self._dataset())
         self.assertEqual(fields, ["a", "b", "c"])
         self.assertEqual(delimiter, ",")
 
-    def test_a_utf8_bom_does_not_become_part_of_the_first_column(self):
+    def test_a_utf8_bom_does_not_become_part_of_the_first_column(self) -> None:
         fields, _ = sfp.fields_from_csv(
             "﻿schulgemeinde;bfs_nr\n".encode(), self._dataset(delimiter=";")
         )
         self.assertEqual(fields[0], "schulgemeinde")
 
-    def test_json_records_via_a_declared_path(self):
+    def test_json_records_via_a_declared_path(self) -> None:
         body = json.dumps({"result": {"records": [{"a": 1, "b": 2}]}}).encode()
         fields, _ = sfp.fields_from_json(
             body,
@@ -166,18 +172,18 @@ class SourceReadingTest(unittest.TestCase):
         )
         self.assertEqual(fields, ["a", "b"])
 
-    def test_zero_records_is_not_an_empty_field_list(self):
+    def test_zero_records_is_not_an_empty_field_list(self) -> None:
         """The state that looks exactly like the incident from the outside."""
         body = json.dumps({"result": {"records": []}}).encode()
         with self.assertRaises(sfp.SourceError) as ctx:
             sfp.fields_from_json(body, self._dataset(fmt="json"), truncated=False)
         self.assertIn("zero records", str(ctx.exception))
 
-    def test_a_truncated_body_is_not_evidence(self):
+    def test_a_truncated_body_is_not_evidence(self) -> None:
         with self.assertRaises(sfp.SourceError):
             sfp.fields_from_json(b"{", self._dataset(fmt="json"), truncated=True)
 
-    def test_a_header_longer_than_the_window_is_refused(self):
+    def test_a_header_longer_than_the_window_is_refused(self) -> None:
         body = b"x" * sfp.DEFAULT_HEADER_BYTES
         with self.assertRaises(sfp.SourceError) as ctx:
             sfp.fields_from_csv(body, self._dataset())
@@ -185,12 +191,14 @@ class SourceReadingTest(unittest.TestCase):
 
 
 class VerdictTest(unittest.TestCase):
-    def _probe(self, source: str, body: bytes = LIVE_HEADER, manifest: str = MANIFEST):
+    def _probe(
+        self, source: str, body: bytes = LIVE_HEADER, manifest: str = MANIFEST
+    ) -> sfp.Report:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=source, manifest=manifest)
             return sfp.probe(root, root / sfp.DEFAULT_MANIFEST, fetch=fetch(body))
 
-    def test_the_incident(self):
+    def test_the_incident(self) -> None:
         """`r.get("Schulgemeinde")` against a `schulgemeinde` header."""
         report = self._probe(SOURCE_DRIFTED)
         self.assertEqual(report.status, sfp.FIELD_CASE_DRIFT)
@@ -202,13 +210,13 @@ class VerdictTest(unittest.TestCase):
         # silence, so it is part of the finding.
         self.assertEqual(hit.form, "get")
 
-    def test_the_aligned_repository_is_clean(self):
+    def test_the_aligned_repository_is_clean(self) -> None:
         report = self._probe(SOURCE_ALIGNED)
         self.assertEqual(report.status, sfp.OK)
         self.assertFalse(report.finding)
         self.assertEqual(report.hits, [])
 
-    def test_a_dropped_column_is_field_missing(self):
+    def test_a_dropped_column_is_field_missing(self) -> None:
         source = SOURCE_ALIGNED.replace('r["bfs_nr"]', 'r["gemeinde_nr"]')
         report = self._probe(source)
         self.assertEqual(report.status, sfp.FIELD_MISSING)
@@ -216,13 +224,13 @@ class VerdictTest(unittest.TestCase):
         self.assertIsNone(hit.live)
         self.assertEqual(hit.form, "subscript")
 
-    def test_field_missing_outranks_case_drift_in_the_verdict(self):
+    def test_field_missing_outranks_case_drift_in_the_verdict(self) -> None:
         source = SOURCE_DRIFTED.replace('r["BFS_Nr"]', 'r["gemeinde_nr"]')
         report = self._probe(source)
         self.assertEqual(report.status, sfp.FIELD_MISSING)
         self.assertEqual(len(report.hits), 2)
 
-    def test_a_mixed_case_header_is_noted(self):
+    def test_a_mixed_case_header_is_noted(self) -> None:
         """`gebiet_Bezeichnung` beside lowercase columns — lowercasing is no fix."""
         body = b"gebiet_Bezeichnung;schulgemeinde;anzahl\nx;y;1\n"
         source = 'def search_schulgemeinde(r):\n    return r["schulgemeinde"]\n'
@@ -241,18 +249,18 @@ class NormalisationTest(unittest.TestCase):
         '    return r["gemeinde"], r["bfs_nr"], r["anzahl"]\n'
     )
 
-    def _probe(self, source: str, manifest: str, body: bytes):
+    def _probe(self, source: str, manifest: str, body: bytes) -> sfp.Report:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=source, manifest=manifest)
             return sfp.probe(root, root / sfp.DEFAULT_MANIFEST, fetch=fetch(body))
 
-    def test_an_undeclared_normalisation_still_produces_the_finding(self):
+    def test_an_undeclared_normalisation_still_produces_the_finding(self) -> None:
         """The safe direction: a spurious pass is not argued with."""
         report = self._probe(self.LOWER_SOURCE, MANIFEST, self.TITLE_CASE_HEADER)
         self.assertEqual(report.status, sfp.FIELD_CASE_DRIFT)
         self.assertEqual(len(report.hits), 3)
 
-    def test_a_declared_lowercasing_makes_the_comparison_right(self):
+    def test_a_declared_lowercasing_makes_the_comparison_right(self) -> None:
         manifest = MANIFEST.replace(
             'delimiter = ";"', 'delimiter = ";"\nnormalised = "lower"'
         )
@@ -260,7 +268,7 @@ class NormalisationTest(unittest.TestCase):
         self.assertEqual(report.status, sfp.OK)
         self.assertEqual(report.hits, [])
 
-    def test_the_raw_header_survives_the_transformation(self):
+    def test_the_raw_header_survives_the_transformation(self) -> None:
         """A report showing only transformed names cannot be checked by hand."""
         manifest = MANIFEST.replace(
             'delimiter = ";"', 'delimiter = ";"\nnormalised = "lower"'
@@ -271,7 +279,7 @@ class NormalisationTest(unittest.TestCase):
         self.assertEqual(result.live_fields, ["gemeinde", "bfs_nr", "anzahl"])
         self.assertIn("lower()", sfp.render(report))
 
-    def test_a_read_that_missed_the_normalisation_is_still_a_finding(self):
+    def test_a_read_that_missed_the_normalisation_is_still_a_finding(self) -> None:
         """The real case: one call site kept the old spelling after the fix.
 
         `zh-education-mcp` lowercases every key at fetch time and then does
@@ -291,7 +299,7 @@ class NormalisationTest(unittest.TestCase):
         self.assertEqual(report.hits[0].live, "bfs_nr")
         self.assertEqual(report.hits[0].form, "get")
 
-    def test_the_mixed_case_note_reads_the_raw_header(self):
+    def test_the_mixed_case_note_reads_the_raw_header(self) -> None:
         """Normalising it away would hide the very mixing worth printing."""
         manifest = MANIFEST.replace(
             'delimiter = ";"', 'delimiter = ";"\nnormalised = "lower"'
@@ -305,7 +313,7 @@ class NormalisationTest(unittest.TestCase):
         self.assertEqual(report.status, sfp.OK)
         self.assertIn(sfp.NOTE_MIXED_CASE, " ".join(report.results[0].notes))
 
-    def test_an_unknown_normalisation_is_refused(self):
+    def test_an_unknown_normalisation_is_refused(self) -> None:
         manifest = MANIFEST.replace(
             'delimiter = ";"', 'delimiter = ";"\nnormalised = "snake_case"'
         )
@@ -320,7 +328,7 @@ class NormalisationTest(unittest.TestCase):
 class FixtureNoteTest(unittest.TestCase):
     """Why the test suite stayed green — a note, never the standard."""
 
-    def test_a_fixture_pinning_the_old_header_is_named(self):
+    def test_a_fixture_pinning_the_old_header_is_named(self) -> None:
         manifest = MANIFEST.replace(
             'delimiter = ";"',
             'delimiter = ";"\nfixture = "tests/fixtures/schulgemeinden.csv"',
@@ -346,7 +354,7 @@ class FixtureNoteTest(unittest.TestCase):
 class NotAFindingTest(unittest.TestCase):
     """Everything the probe could not conclude. None of it is clean, none a finding."""
 
-    def test_a_site_that_resolves_nothing_is_a_mismatched_manifest(self):
+    def test_a_site_that_resolves_nothing_is_a_mismatched_manifest(self) -> None:
         """The corroboration rule: zero of N matching is not N findings."""
         source = (
             "def search_schulgemeinde(cfg):\n"
@@ -362,7 +370,7 @@ class NotAFindingTest(unittest.TestCase):
         joined = " ".join(u for r in report.results for u in r.unverified)
         self.assertIn("does not appear to read", joined)
 
-    def test_one_resolving_key_is_enough_to_corroborate(self):
+    def test_one_resolving_key_is_enough_to_corroborate(self) -> None:
         source = (
             "def search_schulgemeinde(r):\n"
             '    return r["schulgemeinde"], r["Schulgemeinde_alt"]\n'
@@ -375,8 +383,8 @@ class NotAFindingTest(unittest.TestCase):
         self.assertEqual(report.status, sfp.FIELD_MISSING)
         self.assertEqual([h.read for h in report.hits], ["Schulgemeinde_alt"])
 
-    def test_an_unreachable_source_is_not_a_clean_source(self):
-        def boom(url, limit):
+    def test_an_unreachable_source_is_not_a_clean_source(self) -> None:
+        def boom(url: str, limit: int) -> bytes:
             raise sfp.SourceError("URLError: connection refused")
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -385,7 +393,7 @@ class NotAFindingTest(unittest.TestCase):
         self.assertEqual(report.status, sfp.UNVERIFIED)
         self.assertIn("connection refused", " ".join(report.results[0].unverified))
 
-    def test_a_missing_file_is_named_rather_than_skipped(self):
+    def test_a_missing_file_is_named_rather_than_skipped(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=SOURCE_ALIGNED)
             (root / "src" / "pkg" / "datasets.py").unlink()
@@ -395,7 +403,7 @@ class NotAFindingTest(unittest.TestCase):
         self.assertEqual(report.status, sfp.UNVERIFIED)
         self.assertIn("does not exist", " ".join(report.results[0].unverified))
 
-    def test_no_manifest_stops_the_probe(self):
+    def test_no_manifest_stops_the_probe(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=SOURCE_ALIGNED)
             (root / sfp.DEFAULT_MANIFEST).unlink()
@@ -407,13 +415,13 @@ class NotAFindingTest(unittest.TestCase):
 class ManifestValidationTest(unittest.TestCase):
     """Fail closed: a manifest that says nothing must not read as nothing to say."""
 
-    def _load(self, body: str):
+    def _load(self, body: str) -> list[sfp.Dataset]:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "schema_fields.toml"
             path.write_text(body, encoding="utf-8")
             return sfp.load_manifest(path)
 
-    def test_the_shipped_example_parses(self):
+    def test_the_shipped_example_parses(self) -> None:
         datasets = sfp.load_manifest(EXAMPLE)
         self.assertEqual(
             [d.id for d in datasets], ["schulgemeinden", "lernende_nach_gebiet"]
@@ -421,16 +429,16 @@ class ManifestValidationTest(unittest.TestCase):
         self.assertEqual(datasets[0].sites[0].ignore, ("limit", "offset"))
         self.assertEqual(datasets[1].record_path, "result.records")
 
-    def test_an_empty_manifest_is_refused(self):
+    def test_an_empty_manifest_is_refused(self) -> None:
         with self.assertRaises(sfp.ManifestError):
             self._load("# nothing here\n")
 
-    def test_a_dataset_without_a_site_is_refused(self):
+    def test_a_dataset_without_a_site_is_refused(self) -> None:
         with self.assertRaises(sfp.ManifestError) as ctx:
             self._load('[[dataset]]\nid = "d"\nurl = "u"\nformat = "csv"\n')
         self.assertIn("never guessed", str(ctx.exception))
 
-    def test_an_unsupported_format_is_refused(self):
+    def test_an_unsupported_format_is_refused(self) -> None:
         body = (
             '[[dataset]]\nid = "d"\nurl = "u"\nformat = "xml"\n'
             '[[dataset.site]]\nfile = "a.py"\nsymbol = "b"\n'
@@ -450,10 +458,10 @@ class ExitCodeTest(unittest.TestCase):
             check=False,
         )
 
-    def test_a_missing_target_is_a_harness_failure(self):
+    def test_a_missing_target_is_a_harness_failure(self) -> None:
         self.assertEqual(self._run(Path("/nonexistent/target")).returncode, 127)
 
-    def test_no_manifest_exits_three(self):
+    def test_no_manifest_exits_three(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=SOURCE_ALIGNED)
             (root / sfp.DEFAULT_MANIFEST).unlink()
@@ -461,7 +469,7 @@ class ExitCodeTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 3, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["status"], sfp.MANIFEST_MISSING)
 
-    def test_an_unreadable_manifest_is_a_harness_failure(self):
+    def test_an_unreadable_manifest_is_a_harness_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(
                 Path(tmp), source=SOURCE_ALIGNED, manifest="not toml [[["

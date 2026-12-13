@@ -30,6 +30,7 @@ import tempfile
 import textwrap
 import unittest
 import unittest.mock
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -221,7 +222,7 @@ class PredicateTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def _ctx(self, root: Path, **over) -> ps.Ctx:
+    def _ctx(self, root: Path, **over: Any) -> ps.Ctx:
         t = ps.Target(repo="o/r", **over)
         return ps.Ctx(target=t, root=root, timeout=10)
 
@@ -428,7 +429,7 @@ class NestedManifestTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def _ctx(self, root: Path, known=()) -> ps.Ctx:
+    def _ctx(self, root: Path, known: Iterable[str] = ()) -> ps.Ctx:
         return ps.Ctx(
             target=ps.Target(repo="o/r", known_manifests=list(known)),
             root=root,
@@ -487,7 +488,7 @@ class MatrixTest(unittest.TestCase):
         self.tmp.cleanup()
 
     @staticmethod
-    def _row(name: str, **cells) -> ps.Row:
+    def _row(name: str, **cells: Any) -> ps.Row:
         return ps.Row(
             target=ps.Target(repo=name),
             cells={
@@ -735,7 +736,9 @@ class DefaultBranchTest(unittest.TestCase):
             cmds: list[list[str]] = []
             real = subprocess.run
 
-            def spy(cmd, *a, **k):
+            def spy(
+                cmd: list[str], *a: Any, **k: Any
+            ) -> subprocess.CompletedProcess[Any]:
                 cmds.append(list(cmd))
                 if cmd[:2] == ["git", "clone"]:
                     cmd = [
@@ -762,7 +765,7 @@ class EndToEndTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def _run(self, targets_text: str, *extra: str) -> tuple[int, dict, str]:
+    def _run(self, targets_text: str, *extra: str) -> tuple[int, dict[str, Any], str]:
         tf = self.dir / "targets.yaml"
         tf.write_text(textwrap.dedent(targets_text).lstrip(), encoding="utf-8")
         report = self.dir / "matrix.json"

@@ -28,7 +28,9 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -272,7 +274,7 @@ class ReadIndexTest(unittest.TestCase):
     where they live — ``read_index`` + ``reconcile`` now carry them.
     """
 
-    def _read(self, index_url=sp.DEFAULT_INDEX):
+    def _read(self, index_url: str = sp.DEFAULT_INDEX) -> sp.Report:
         report = sp.Report(dist="demo-mcp", index_url=index_url)
         sp.read_index(report, Path("."), 5.0, offline=False)
         return report
@@ -284,8 +286,14 @@ class ReadIndexTest(unittest.TestCase):
     def tearDown(self) -> None:
         sp._get = self._orig
 
-    def _serve(self, simple, json_api) -> None:
-        def fake(url: str, timeout: float, accept: str | None = None):
+    def _serve(
+        self, simple: dict[str, Any] | int | None, json_api: dict[str, Any] | int | None
+    ) -> None:
+        """A payload is served as is; `None` is unreachable, `404` not published."""
+
+        def fake(
+            url: str, timeout: float, accept: str | None = None
+        ) -> tuple[Any, str, str]:
             which = "simple" if "/simple/" in url else "json"
             self.calls.append(which)
             served = simple if which == "simple" else json_api
@@ -297,7 +305,9 @@ class ReadIndexTest(unittest.TestCase):
 
         sp._get = fake
 
-    def _simple(self, versions, yanked=()):
+    def _simple(
+        self, versions: Sequence[str], yanked: Collection[str] = ()
+    ) -> dict[str, Any]:
         return {
             "meta": {"api-version": "1.4"},
             "versions": list(versions),
@@ -307,7 +317,9 @@ class ReadIndexTest(unittest.TestCase):
             ],
         }
 
-    def _json(self, versions, latest=None):
+    def _json(
+        self, versions: Sequence[str], latest: str | None = None
+    ) -> dict[str, Any]:
         return {
             "info": {"version": latest or list(versions)[-1]},
             "releases": {
@@ -384,7 +396,9 @@ class ReadIndexTest(unittest.TestCase):
         """The check must consult the index the install will resolve against."""
         asked: list[str] = []
 
-        def fake(url: str, timeout: float, accept: str | None = None):
+        def fake(
+            url: str, timeout: float, accept: str | None = None
+        ) -> tuple[Any, str, str]:
             asked.append(url)
             return self._simple(["0.6.0"]), "ok", ""
 
@@ -444,7 +458,9 @@ class ProbeWiringTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def _serve_index(self, index):
+    def _serve_index(
+        self, index: tuple[str | None, str, str]
+    ) -> Callable[..., tuple[Any, str, str]]:
         """Stub the ONE network door, `_get`, for the duration of a probe.
 
         Before the merge this injected an `index_lookup` seam. That seam is gone:
@@ -455,7 +471,9 @@ class ProbeWiringTest(unittest.TestCase):
         """
         version, status, _detail = index
 
-        def fake(url: str, timeout: float, accept: str | None = None):
+        def fake(
+            url: str, timeout: float, accept: str | None = None
+        ) -> tuple[Any, str, str]:
             if status == "unreachable":
                 return None, "unreachable", "index unreachable: simulated"
             if status == "not_published":
@@ -490,11 +508,11 @@ class ProbeWiringTest(unittest.TestCase):
     def _probe(
         self,
         *,
-        index=("0.5.0", "ok", ""),
-        installed=None,
-        spoke=None,
-        tool="",
-        dist="demo-mcp",
+        index: tuple[str | None, str, str] = ("0.5.0", "ok", ""),
+        installed: sp.Installed | None = None,
+        spoke: dict[str, Any] | None = None,
+        tool: str = "",
+        dist: str = "demo-mcp",
     ) -> sp.Report:
         installed = installed or sp.Installed(
             True, version="0.5.0", entrypoint="/venv/bin/demo-mcp"
@@ -550,7 +568,9 @@ class ProbeWiringTest(unittest.TestCase):
     def test_a_package_that_is_not_published_never_reaches_the_installer(self) -> None:
         calls: list[str] = []
 
-        def installer(*a, **k):  # pragma: no cover - must not run
+        def installer(
+            *a: object, **k: object
+        ) -> sp.Installed:  # pragma: no cover - must not run
             calls.append("installed")
             return sp.Installed(False)
 
@@ -572,7 +592,9 @@ class ProbeWiringTest(unittest.TestCase):
         asked: list[str] = []
         original = sp._get
 
-        def fake(url: str, timeout: float, accept: str | None = None):
+        def fake(
+            url: str, timeout: float, accept: str | None = None
+        ) -> tuple[Any, str, str]:
             asked.append(url)
             return (
                 {
@@ -655,18 +677,20 @@ class ProbeWiringTest(unittest.TestCase):
         # index against the oldest release the repo ever cut, which is always
         # behind and therefore always "a finding" — a gate that is right by
         # accident on every repository. This pins the direction.
-        run = lambda *a: subprocess.run(  # noqa: E731
-            ["git", "-C", str(self.target), *a],
-            capture_output=True,
-            check=True,
-            env={
-                **os.environ,
-                "GIT_AUTHOR_NAME": "t",
-                "GIT_AUTHOR_EMAIL": "t@e",
-                "GIT_COMMITTER_NAME": "t",
-                "GIT_COMMITTER_EMAIL": "t@e",
-            },
-        )
+        def run(*a: str) -> subprocess.CompletedProcess[bytes]:
+            return subprocess.run(
+                ["git", "-C", str(self.target), *a],
+                capture_output=True,
+                check=True,
+                env={
+                    **os.environ,
+                    "GIT_AUTHOR_NAME": "t",
+                    "GIT_AUTHOR_EMAIL": "t@e",
+                    "GIT_COMMITTER_NAME": "t",
+                    "GIT_COMMITTER_EMAIL": "t@e",
+                },
+            )
+
         run("init", "-q")
         run("add", "-A")
         run("commit", "-qm", "init")
@@ -693,7 +717,7 @@ class ProbeWiringTest(unittest.TestCase):
 
 
 class SpeakMcpTest(unittest.TestCase):
-    def _speak(self, mode: str, tool: str = "health", **kw) -> dict:
+    def _speak(self, mode: str, tool: str = "health", **kw: Any) -> dict[str, Any]:
         env = dict(os.environ)
         env["SHIPPED_FIXTURE_MODE"] = mode
         return sp.speak_mcp(

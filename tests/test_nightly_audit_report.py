@@ -15,7 +15,9 @@ import json
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterable, Sequence
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -40,7 +42,7 @@ class ClassifierTest(unittest.TestCase):
         evidence: Path,
         promptfoo: Path | str = "",
         shipped_metadata: Path | str = "",
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Run main() through --from-evidence exactly as the Broker handler does."""
         report = self.dir / "report.md"
         summary = self.dir / "summary.json"
@@ -65,7 +67,7 @@ class ClassifierTest(unittest.TestCase):
             rc = int(e.code or 0)
         finally:
             sys.argv = old
-        out = json.loads(summary.read_text(encoding="utf-8"))
+        out: dict[str, Any] = json.loads(summary.read_text(encoding="utf-8"))
         out["_exit"] = rc
         out["_report"] = report.read_text(encoding="utf-8")
         return out
@@ -689,7 +691,7 @@ class ClassifierTest(unittest.TestCase):
 
     # --- hung gates: a timeout is not a failure and not "could not run" ---------
 
-    def _green_gates(self, **over: int) -> dict:
+    def _green_gates(self, **over: int) -> dict[str, Any]:
         gates = {
             "ruff": 0,
             "mypy": 0,
@@ -704,7 +706,7 @@ class ClassifierTest(unittest.TestCase):
         gates.update(over)
         return gates
 
-    def _run(self, gates: dict, tests_collected: int = 7) -> dict:
+    def _run(self, gates: dict[str, Any], tests_collected: int = 7) -> dict[str, Any]:
         ev = self._write(
             "ev.json",
             {
@@ -965,7 +967,7 @@ class ClassifierTest(unittest.TestCase):
 
     # --- the lockfile gate, four ways ---------------------------------------
 
-    def _with_lockfile(self, rc: int) -> dict:
+    def _with_lockfile(self, rc: int) -> dict[str, Any]:
         return self._classify(
             self._write(
                 "ev.json",
@@ -1096,7 +1098,9 @@ class ShippedMetadataPreRunTest(unittest.TestCase):
         p.write_text(json.dumps(obj), encoding="utf-8")
         return p
 
-    def _meta(self, findings=(), yanked=(), **kw):
+    def _meta(
+        self, findings: Sequence[str] = (), yanked: Iterable[str] = (), **kw: Any
+    ) -> Path:
         payload = {
             "schema": 2,
             "depth": "metadata",
@@ -1114,7 +1118,7 @@ class ShippedMetadataPreRunTest(unittest.TestCase):
         payload.update(kw)
         return self._write("meta.json", payload)
 
-    def _classify(self, gates, meta=""):
+    def _classify(self, gates: dict[str, int], meta: Path | str = "") -> dict[str, Any]:
         ev = self._write(
             "ev.json",
             {
@@ -1157,7 +1161,7 @@ class ShippedMetadataPreRunTest(unittest.TestCase):
                 nar.main()
         finally:
             sys.argv = old
-        out = json.loads(summary.read_text(encoding="utf-8"))
+        out: dict[str, Any] = json.loads(summary.read_text(encoding="utf-8"))
         out["_report"] = report.read_text(encoding="utf-8")
         return out
 

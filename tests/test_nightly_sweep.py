@@ -25,7 +25,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "nightly-audit.sh"
@@ -44,13 +44,13 @@ def _extract_function(text: str, name: str) -> str:
     raise AssertionError(f"unbalanced braces in {name}()")
 
 
-def _manifest(entries: list[dict]) -> Path:
+def _manifest(entries: list[dict[str, Any]]) -> Path:
     p = Path(tempfile.mkdtemp(prefix="nightly-sweep-")) / "manifest.json"
     p.write_text(json.dumps({"repositories": entries}), encoding="utf-8")
     return p
 
 
-def _repo(name: str, *, archived: bool = False) -> dict:
+def _repo(name: str, *, archived: bool = False) -> dict[str, Any]:
     return {
         "id": name,
         "repository": f"https://github.com/o/{name}",
@@ -191,7 +191,7 @@ class TargetSelectionTest(unittest.TestCase):
             "and says nothing about the other 43",
         )
 
-    def _run(self, env: dict[str, str]) -> subprocess.CompletedProcess:
+    def _run(self, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["bash", str(SCRIPT)],
             capture_output=True,

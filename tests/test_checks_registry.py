@@ -42,12 +42,12 @@ CHECKS_BY_NAME = {c.run.__name__: c for c in all_checks()}
 class VerdictTest(unittest.TestCase):
     """Die reine Urteilsfunktion der Gates — ohne Ruff, ohne Unterprozess."""
 
-    def test_green_when_every_target_exits_zero(self):
+    def test_green_when_every_target_exits_zero(self) -> None:
         ok, message = verdict("check", [(".", 0, "All checks passed!")])
         self.assertTrue(ok, message)
         self.assertIn("1 target", message)
 
-    def test_every_failing_target_is_named_not_just_the_first(self):
+    def test_every_failing_target_is_named_not_just_the_first(self) -> None:
         """Sonst kostet jeder Fehler eine eigene Runde."""
         ok, message = verdict(
             "check", [(".", 1, "E501 here"), ("examples/x", 1, "F401 there")]
@@ -57,18 +57,18 @@ class VerdictTest(unittest.TestCase):
         self.assertIn("F401", message)
         self.assertIn("examples/x", message)
 
-    def test_a_healthy_target_is_not_blamed(self):
+    def test_a_healthy_target_is_not_blamed(self) -> None:
         ok, message = verdict("check", [(".", 0, "clean"), ("sub", 1, "F401")])
         self.assertFalse(ok)
         self.assertIn("sub", message)
         self.assertNotIn("clean", message)
 
-    def test_the_format_verdict_says_how_to_fix_it(self):
+    def test_the_format_verdict_says_how_to_fix_it(self) -> None:
         ok, message = verdict("format", [(".", 1, "1 file would be reformatted")])
         self.assertFalse(ok)
         self.assertIn("ruff format .", message)
 
-    def test_a_success_message_is_never_empty(self):
+    def test_a_success_message_is_never_empty(self) -> None:
         """Ein Lauf, der schweigt, wo er reden soll, ist schwer zu lesen."""
         for kind in ("check", "format"):
             with self.subTest(kind=kind):
@@ -78,11 +78,11 @@ class VerdictTest(unittest.TestCase):
 
 
 class SubprojectTest(unittest.TestCase):
-    def test_the_root_pyproject_is_not_a_subproject(self):
+    def test_the_root_pyproject_is_not_a_subproject(self) -> None:
         found = subprojects(REPO_ROOT)
         self.assertNotIn(REPO_ROOT, found)
 
-    def test_vendored_trees_are_left_out(self):
+    def test_vendored_trees_are_left_out(self) -> None:
         for path in subprojects(REPO_ROOT):
             rel = path.relative_to(REPO_ROOT).as_posix()
             for skipped in (".venv", "node_modules", ".git"):
@@ -92,26 +92,26 @@ class SubprojectTest(unittest.TestCase):
 class WiringTest(unittest.TestCase):
     """Ein Befund muss als CheckFailed herauskommen, nicht verschluckt werden."""
 
-    def test_a_missing_portfolio_file_is_a_finding(self):
+    def test_a_missing_portfolio_file_is_a_finding(self) -> None:
         """ANKER: die Datei, deren Formatstabilitaet Check 5 zusichert."""
         with self.assertRaises(CheckFailed) as befund:
             CHECKS_BY_NAME["portfolio_format_stability"].run(REPO_ROOT / "tests")
         self.assertIn("anchor gone", str(befund.exception))
 
-    def test_a_missing_directory_is_a_finding_not_a_skip(self):
+    def test_a_missing_directory_is_a_finding_not_a_skip(self) -> None:
         """ANKER: compileall ueber nichts darf nicht «alles parst» heissen."""
         with self.assertRaises(CheckFailed) as befund:
             CHECKS_BY_NAME["every_script_parses"].run(REPO_ROOT / "schemas")
         self.assertIn("anchor gone", str(befund.exception))
 
-    def test_a_tree_without_the_pin_files_is_a_finding(self):
+    def test_a_tree_without_the_pin_files_is_a_finding(self) -> None:
         with self.assertRaises(CheckFailed) as befund:
             CHECKS_BY_NAME["ruff_pin_sync"].run(REPO_ROOT / "schemas")
         self.assertIn("not readable", str(befund.exception))
 
 
 class RegistryTest(unittest.TestCase):
-    def test_numbers_are_unique_and_gapless(self):
+    def test_numbers_are_unique_and_gapless(self) -> None:
         numbers = [c.number for c in all_checks()]
         self.assertEqual(numbers, sorted(set(numbers)))
         self.assertEqual(
@@ -120,7 +120,7 @@ class RegistryTest(unittest.TestCase):
             "A gap is almost always a check that fell out of the registry.",
         )
 
-    def test_registry_covers_every_module(self):
+    def test_registry_covers_every_module(self) -> None:
         """A module without an import line in __init__.py registers nothing.
 
         FULLY STATIC — neither imported nor asked at runtime, and that is the
@@ -151,8 +151,8 @@ class RegistryTest(unittest.TestCase):
             "every run of validate.sh without anything turning red.",
         )
 
-    def test_a_crashing_check_is_a_defect_not_a_finding(self):
-        def explodes(root):
+    def test_a_crashing_check_is_a_defect_not_a_finding(self) -> None:
+        def explodes(root: pathlib.Path) -> str:
             raise TypeError("broken")
 
         result = run(Check(number=99, label="broken", run=explodes), REPO_ROOT)
@@ -161,8 +161,8 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("scripts/checks", result.output)
         self.assertIn("TypeError", result.output)
 
-    def test_a_finding_is_not_mistaken_for_a_crash(self):
-        def reports(root):
+    def test_a_finding_is_not_mistaken_for_a_crash(self) -> None:
+        def reports(root: pathlib.Path) -> str:
             raise CheckFailed("the repository has a problem")
 
         result = run(Check(number=98, label="finding", run=reports), REPO_ROOT)
@@ -170,10 +170,10 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(result.output, "the repository has a problem")
         self.assertNotIn("abgestuerzt", result.output)
 
-    def test_one_run_names_every_finding(self):
+    def test_one_run_names_every_finding(self) -> None:
         """Der Ertrag gegenueber sieben Workflow-Schritten in zwei Jobs."""
 
-        def red(root):
+        def red(root: pathlib.Path) -> str:
             raise CheckFailed("finding")
 
         checks = [Check(number=n, label=f"c{n}", run=red) for n in (91, 92, 93)]
@@ -181,7 +181,7 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(len(results), 3)
         self.assertTrue(all(not r.ok for r in results))
 
-    def test_the_runner_selects_every_offline_check(self):
+    def test_the_runner_selects_every_offline_check(self) -> None:
         """Der dokumentierte Weg und die Registry duerfen nicht auseinanderlaufen."""
         from scripts.checks.__main__ import select
 

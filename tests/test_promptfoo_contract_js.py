@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+from typing import Any
 
 CONTRACT = (
     Path(__file__).resolve().parents[1] / "promptfoo" / "assertions" / "contract.js"
@@ -28,7 +29,7 @@ NODE = shutil.which("node")
 FENCED = "## SQL-Ergebnis\n\n```json\n{rows}\n```"
 
 
-def _call(fn: str, output: str, context: dict) -> dict:
+def _call(fn: str, output: str, context: dict[str, Any]) -> dict[str, Any]:
     assert NODE is not None  # every caller sits in a class that skips without node
     script = (
         f"const c = require({json.dumps(str(CONTRACT))});"
@@ -38,11 +39,14 @@ def _call(fn: str, output: str, context: dict) -> dict:
     done = subprocess.run(
         [NODE, "-e", script], capture_output=True, text=True, timeout=30, check=True
     )
-    return json.loads(done.stdout)
+    verdict: dict[str, Any] = json.loads(done.stdout)
+    return verdict
 
 
-def _ctx(args: dict | None = None, requests: list | None = None) -> dict:
-    ctx: dict = {"vars": {"args": json.dumps(args or {})}}
+def _ctx(
+    args: dict[str, Any] | None = None, requests: list[Any] | None = None
+) -> dict[str, Any]:
+    ctx: dict[str, Any] = {"vars": {"args": json.dumps(args or {})}}
     if requests is not None:
         ctx["providerResponse"] = {"metadata": {"requests": requests}}
     return ctx

@@ -14,6 +14,7 @@ import tempfile
 import unittest
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -29,7 +30,7 @@ class ReportTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def report(self, skip: int = 0) -> dict:
+    def report(self, skip: int = 0) -> dict[str, Any]:
         summary = self.dir / "s.json"
         rc = ils.main(
             [
@@ -51,7 +52,8 @@ class ReportTest(unittest.TestCase):
             ]
         )
         self.assertEqual(rc, 0)
-        return json.loads(summary.read_text())
+        out: dict[str, Any] = json.loads(summary.read_text())
+        return out
 
     def test_aggregates_keeps_and_discards(self) -> None:
         entries = [
