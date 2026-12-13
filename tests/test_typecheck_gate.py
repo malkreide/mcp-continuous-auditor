@@ -26,6 +26,7 @@ import importlib.util
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -43,11 +44,14 @@ from scripts.checks.typecheck import (  # noqa: E402
     CONFIG,
     DIRECTORIES,
     REQUIREMENTS,
+    SILENCERS,
+    STRICT_FLAGS,
     imports_the_package,
     invocations,
     mypy_clean,
     mypy_pins,
     partition,
+    strict_verdict,
     verdict,
     version_verdict,
 )
@@ -149,6 +153,68 @@ class VerdictTest(unittest.TestCase):
         ok, message = verdict([("a", 2, output)])
         self.assertFalse(ok)
         self.assertIn("both by bare name and through the package", message)
+
+
+class StrictVerdictTest(unittest.TestCase):
+    STRICT = "[mypy]\nstrict = True\n"
+
+    def _verdict(self, extra: str = "") -> tuple[bool, str]:
+        return strict_verdict(self.STRICT + extra)
+
+    def test_the_repository_config_is_strict(self) -> None:
+        ok, message = strict_verdict((REPO_ROOT / CONFIG).read_text(encoding="utf-8"))
+        self.assertTrue(ok, message)
+
+    def test_strict_is_the_switch(self) -> None:
+        self.assertEqual(self._verdict(), (True, "strict"))
+        for spelling in ("true", "1", "yes", "on"):
+            with self.subTest(spelling=spelling):
+                self.assertTrue(strict_verdict(f"[mypy]\nstrict = {spelling}\n")[0])
+
+    def test_a_config_without_strict_fails_and_says_why(self) -> None:
+        for config in ("[mypy]\n", "[mypy]\nstrict = False\n", "[other]\n"):
+            with self.subTest(config=config):
+                ok, message = strict_verdict(config)
+                self.assertFalse(ok)
+                self.assertIn("does not set `strict = True`", message)
+
+    def test_the_flags_strict_already_sets_may_be_repeated(self) -> None:
+        """Saying it twice takes nothing back."""
+        self.assertTrue(self._verdict("check_untyped_defs = True\n")[0])
+        self.assertTrue(self._verdict("implicit_reexport = False\n")[0])
+
+    def test_each_flag_switched_back_off_is_named_with_its_section(self) -> None:
+        for flag, weak in STRICT_FLAGS.items():
+            with self.subTest(flag=flag):
+                ok, message = self._verdict(f"\n[mypy-pkg.*]\n{flag} = {weak}\n")
+                self.assertFalse(ok)
+                self.assertIn(f"[mypy-pkg.*] {flag} = {weak}", message)
+
+    def test_implicit_reexport_is_the_one_spelled_the_other_way_round(self) -> None:
+        self.assertIs(STRICT_FLAGS["implicit_reexport"], True)
+        ok, message = self._verdict("implicit_reexport = True\n")
+        self.assertFalse(ok)
+        self.assertIn("[mypy] implicit_reexport = True", message)
+
+    def test_silencing_errors_wholesale_is_a_finding(self) -> None:
+        for line in ("ignore_errors = True", "disable_error_code = no-untyped-def"):
+            with self.subTest(line=line):
+                ok, message = self._verdict(f"\n[mypy-pkg]\n{line}\n")
+                self.assertFalse(ok)
+                self.assertIn(f"[mypy-pkg] {line}", message)
+                self.assertIn("# type: ignore[code]", message)
+        self.assertTrue(self._verdict("\n[mypy-pkg]\nignore_errors = False\n")[0])
+        self.assertEqual(SILENCERS, ("ignore_errors", "disable_error_code"))
+
+    def test_sections_that_are_not_mypys_are_not_read(self) -> None:
+        self.assertTrue(self._verdict("\n[tool]\nignore_errors = True\n")[0])
+
+    def test_a_config_mypy_could_not_read_is_a_finding(self) -> None:
+        for config in ("[mypy]\nstrict = maybe\n", "strict = True\n"):
+            with self.subTest(config=config):
+                ok, message = strict_verdict(config)
+                self.assertFalse(ok)
+                self.assertIn("could not be read", message)
 
 
 class ImportsThePackageTest(unittest.TestCase):
@@ -297,7 +363,7 @@ class AnchorTest(unittest.TestCase):
         self,
         *,
         requirements: bool = True,
-        config: bool = True,
+        config: str = "[mypy]\nstrict = True\n",
         drop: tuple[str, ...] = (),
     ) -> pathlib.Path:
         tmp = tempfile.TemporaryDirectory()
@@ -307,7 +373,7 @@ class AnchorTest(unittest.TestCase):
         if requirements:
             (root / REQUIREMENTS).write_text("mypy==2.4.1\n", encoding="utf-8")
         if config:
-            (root / CONFIG).write_text("[mypy]\n", encoding="utf-8")
+            (root / CONFIG).write_text(config, encoding="utf-8")
         return root
 
     def test_without_requirements(self) -> None:
@@ -316,7 +382,12 @@ class AnchorTest(unittest.TestCase):
 
     def test_without_config(self) -> None:
         with self.assertRaisesRegex(CheckFailed, "mypy.ini does not exist"):
-            mypy_clean(self._tree(config=False))
+            mypy_clean(self._tree(config=""))
+
+    def test_a_config_that_is_not_strict(self) -> None:
+        """Checked before mypy runs: a lenient config makes a green run a lie."""
+        with self.assertRaisesRegex(CheckFailed, "does not set `strict = True`"):
+            mypy_clean(self._tree(config="[mypy]\n"))
 
     def test_a_directory_without_python(self) -> None:
         with self.assertRaisesRegex(CheckFailed, "no Python under schemas"):
@@ -381,7 +452,7 @@ class RealMypyTest(unittest.TestCase):
 
     def test_both_import_models_pass(self) -> None:
         message = mypy_clean(self._tree())
-        self.assertIn("clean: 5 top-level module(s)", message)
+        self.assertIn("as pinned, strict, clean: 5 top-level module(s)", message)
         self.assertIn("3 file(s) of or importing the package", message)
 
     def test_a_type_error_in_a_script_is_found_and_located(self) -> None:
@@ -416,6 +487,39 @@ class RealMypyTest(unittest.TestCase):
                     mypy_clean(root)
                 self.assertIn(f"{rel}:1", str(cm.exception))
                 self.assertIn("[assignment]", str(cm.exception))
+
+    def test_the_repository_config_makes_the_run_strict(self) -> None:
+        """The tree runs on a copy of the real mypy.ini: what lenient mypy
+        accepts — a def without annotations — is a finding here."""
+        root = self._tree(**{"schemas/schema_tool.py": "def width():\n    return 1\n"})
+        with self.assertRaises(CheckFailed) as cm:
+            mypy_clean(root)
+        self.assertIn("schemas/schema_tool.py:1", str(cm.exception))
+        self.assertIn("[no-untyped-def]", str(cm.exception))
+
+    def test_the_strict_flags_are_the_pinned_mypys_own(self) -> None:
+        """`STRICT_FLAGS` against `mypy --help` of the mypy that runs (check 8
+        refuses any but the pinned one). A wide terminal keeps argparse from
+        wrapping the list mid-flag."""
+        done = subprocess.run(
+            [sys.executable, "-m", "mypy", "--help"],
+            capture_output=True,
+            text=True,
+            check=True,
+            env={**os.environ, "COLUMNS": "10000"},
+        )
+        line = next(
+            ln for ln in done.stdout.splitlines() if ln.lstrip().startswith("--strict ")
+        )
+        listed = line.split("enables the following flags:", 1)[1]
+        cli = {flag.strip() for flag in listed.split(",")}
+        expected = {
+            "--no-implicit-reexport"
+            if name == "implicit_reexport"
+            else "--" + name.replace("_", "-")
+            for name in STRICT_FLAGS
+        }
+        self.assertEqual(cli, expected)
 
     def test_a_mypypath_in_the_environment_changes_nothing(self) -> None:
         root = self._tree()

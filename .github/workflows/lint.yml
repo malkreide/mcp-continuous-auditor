@@ -44,10 +44,11 @@ jobs:
       # The gates of this job are now numbered checks under `scripts/checks/`:
       # 1 pin sync, 2 the running Ruff, 3 `ruff check` over root and every
       # subproject, 4 the same for `ruff format --check`, 5 the width
-      # stability of the portfolio scripts; since then 6 and 7, and 8 runs mypy
-      # over every directory 7 compiles (scripts/checks/typecheck.py). The order
-      # lives in the number, not in the order of `run:` lines — a lint finding
-      # produced by an unpinned Ruff is worthless.
+      # stability of the portfolio scripts; since then 6 and 7, and 8 runs
+      # mypy --strict over every directory 7 compiles
+      # (scripts/checks/typecheck.py). The order lives in the number, not in the
+      # order of `run:` lines — a lint finding produced by an unpinned Ruff is
+      # worthless.
       #
       # And one run names ALL findings. Before, the first red step aborted the
       # job and the rest never ran: every failure cost a round.
