@@ -48,25 +48,46 @@ THE CACHE GOES TO A TEMPORARY DIRECTORY. `tests/test_gates_cp1252.py` runs
 this registry and holds that a gate writes nothing, a cache included. The
 price is a cold run every time.
 
-THE VERSION IS CHECKED FIRST. A verdict from a mypy nobody pinned is worth as
+THE VERSIONS ARE CHECKED FIRST. A verdict from a mypy nobody pinned is worth as
 much as a lint finding from an unpinned Ruff (check 2): mypy adds error codes
 and changes inference between releases. The pin lives in
 `requirements-lint.txt`, next to the Ruff pin, so both workflows install it
 with the file they already install.
 
-THE VERDICT LOGIC IS SPLIT FROM THE SUBPROCESS (`version_verdict`, `verdict`),
-as in `ruff_gate`: what can go wrong hangs on an exit code and a text.
+What mypy installs with it is held the same way (`lock_verdict`). mypy 2.4
+parses with `ast-serialize` by default and runs its compiled code on `librt`,
+and it accepts any `ast-serialize` below 1.0 and any `librt` from 0.16 on: a
+release of either could change what mypy reports under an unchanged mypy pin.
+So every package that mypy or a pinned stub package pulls in, as far as it is
+installed, has its own `==` line, at the version that runs, with a `# via`
+naming exactly the pinned packages that ask for it. A dependency a new mypy
+gains turns the check red with the line to add; a line nothing asks for any
+more turns it red as well. The stubs' own versions are compared here too;
+before, nothing held them.
+
+Markers are not evaluated — that would take `packaging`, and the registry is
+stdlib only. A dependency counts when a package in the chain asks for it
+outside an extra and it is installed; pip installed it because its marker held.
+At worst the check asks for a pin of something mypy wants only on another
+Python, because a different package installed it here. Ruff, pinned in the
+same file, is check 2's and not looked at here.
+
+THE VERDICT LOGIC IS SPLIT FROM THE SUBPROCESS (`version_verdict`,
+`lock_verdict`, `verdict`), as in `ruff_gate`: what can go wrong hangs on an
+exit code, a text and a mapping of what is installed.
 """
 
 from __future__ import annotations
 
 import ast
 import configparser
+import importlib.metadata
 import os
 import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from ._core import CheckFailed, register
@@ -117,6 +138,17 @@ SILENCERS = ("ignore_errors", "disable_error_code")
 PIN = re.compile(r"^\s*mypy\s*==\s*([0-9][^\s;]*)")
 VERSION = re.compile(r"^mypy (\S+)")
 
+# A requirement line's name, and a line that pins exactly (`name==version`).
+NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
+EXACT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;]+)\s*$")
+VIA = re.compile(r"^\s*via\s+(\S.*)$")
+# Stub-only packages, by the two names PEP 561 and typeshed give them. mypy
+# reads them, so they belong to the verdict as mypy itself does.
+STUBS = re.compile(r"^types-|-stubs$")
+
+# `{name: (version, requirements)}` of the installed distributions.
+Installed = Mapping[str, tuple[str, list[str]]]
+
 
 def mypy_pins(text: str) -> list[str]:
     """Every distinct `mypy==` version in requirements-lint.txt, comments ignored."""
@@ -148,6 +180,136 @@ def version_verdict(pins: list[str], output: str, returncode: int) -> tuple[bool
             "installs the pinned one."
         )
     return True, f"mypy {pins[0]}, as pinned"
+
+
+def normalize(name: str) -> str:
+    """PEP 503: `typing_extensions` and `Typing-Extensions` are one package."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def exact_pins(text: str) -> tuple[dict[str, tuple[str, frozenset[str]]], list[str]]:
+    """Pure: `({name: (version, via)}, names pinned more than once)`.
+
+    Only `name==version` lines count as pins; `via` holds the names after a
+    `# via` comment, empty for a package the file installs for itself.
+    """
+    pinned: dict[str, tuple[str, frozenset[str]]] = {}
+    twice: list[str] = []
+    for line in text.splitlines():
+        spec, _, comment = line.partition("#")
+        found = EXACT.match(spec)
+        if found is None:
+            continue
+        name = normalize(found.group(1))
+        via = VIA.match(comment)
+        parents = via.group(1).split(",") if via else []
+        if name in pinned:
+            twice.append(name)
+        pinned[name] = (
+            found.group(2),
+            frozenset(normalize(p.strip()) for p in parents if p.strip()),
+        )
+    return pinned, sorted(set(twice))
+
+
+def needs(requires: Iterable[str]) -> set[str]:
+    """Pure: what a distribution asks for outside an extra, by normalized name.
+
+    Markers other than `extra` are not evaluated — see the module docstring.
+    """
+    names: set[str] = set()
+    for requirement in requires:
+        spec, _, marker = requirement.partition(";")
+        if re.search(r"\bextra\b", marker):
+            continue
+        if found := NAME.match(spec):
+            names.add(normalize(found.group(1)))
+    return names
+
+
+def lock_verdict(text: str, installed: Installed) -> tuple[bool, str]:
+    """Pure: `(green, message)` — is what mypy runs with pinned, as it runs?
+
+    The chain starts at mypy and at each pinned stub package and follows what
+    each installed package asks for. Every package on it must be pinned with
+    `==` at the installed version; each one but the starting points carries a
+    `# via` that names exactly the pinned packages asking for it — anywhere
+    in the file, so a line left behind after a bump is found as well.
+    """
+    pinned, twice = exact_pins(text)
+    roots = ["mypy", *sorted(n for n in pinned if STUBS.search(n))]
+    parents: dict[str, set[str]] = {}
+    chain: list[str] = []
+    queue = list(roots)
+    while queue:
+        name = queue.pop(0)
+        if name in chain:
+            continue
+        chain.append(name)
+        if name in installed:
+            for dependency in sorted(needs(installed[name][1])):
+                parents.setdefault(dependency, set()).add(name)
+                queue.append(dependency)
+
+    findings = [f"pinned more than once: {name}" for name in twice]
+    held = 0
+    for name in chain:
+        pin = pinned.get(name)
+        if name not in installed:
+            # A finding if the file pins it or the chain starts there;
+            # otherwise its marker kept it out of this environment.
+            if pin is not None or name in roots:
+                pinned_at = f", pinned at {pin[0]}," if pin else ""
+                findings.append(f"{name}{pinned_at} is not installed")
+            continue
+        version = installed[name][0]
+        if pin is None:
+            asked_by = ", ".join(sorted(parents.get(name, ())))
+            findings.append(
+                f"{name} {version} runs unpinned — add "
+                f"`{name}=={version}  # via {asked_by}`"
+            )
+        elif pin[0] != version:
+            findings.append(f"{name} {version} runs, pinned is {pin[0]}")
+        else:
+            held += 1
+    for name, (_, via) in sorted(pinned.items()):
+        asked = {p for p in pinned if p in installed and name in needs(installed[p][1])}
+        if via and via != asked:
+            findings.append(
+                f"{name}: `# via {', '.join(sorted(via))}`, but "
+                + (
+                    f"asked for by {', '.join(sorted(asked))}"
+                    if asked
+                    else "nothing pinned asks for it — the line can go"
+                )
+            )
+        elif not via and name in chain and name not in roots:
+            findings.append(
+                f"{name}: no `# via` — it is here because "
+                f"{', '.join(sorted(parents[name]))} ask(s) for it"
+            )
+    if findings:
+        return False, (
+            f"{REQUIREMENTS.as_posix()} does not hold what mypy runs with:\n  "
+            + "\n  ".join(findings)
+            + "\n  Not run: mypy's verdict hangs on these as much as on mypy. "
+            "`pip install -r requirements-lint.txt` installs the pinned set; a "
+            "package mypy newly pulls in gets its own line there, as the others "
+            "have."
+        )
+    return True, f"and the {held - 1} package(s) it runs with"
+
+
+def installed_distributions() -> dict[str, tuple[str, list[str]]]:
+    """What the running interpreter has installed — the one mypy runs under.
+
+    The first of two same-named distributions wins, as on `sys.path`.
+    """
+    view: dict[str, tuple[str, list[str]]] = {}
+    for dist in importlib.metadata.distributions():
+        view.setdefault(normalize(dist.name), (dist.version, list(dist.requires or [])))
+    return view
 
 
 def strict_verdict(config: str) -> tuple[bool, str]:
@@ -318,7 +480,9 @@ def _mypy(argv: list[str], root: Path, env: dict[str, str]) -> tuple[int, str]:
     return done.returncode, done.stdout + done.stderr
 
 
-@register(8, "mypy --strict, at the pinned version, passes over every Python directory")
+@register(
+    8, "mypy --strict, at the pinned versions, passes over every Python directory"
+)
 def mypy_clean(root: Path) -> str:
     source = root / REQUIREMENTS
     if not source.is_file():
@@ -342,11 +506,13 @@ def mypy_clean(root: Path) -> str:
 
     env = {**os.environ, "PYTHONUTF8": "1"}
     code, output = _mypy([sys.executable, "-m", "mypy", "--version"], root, env)
-    ok, version = version_verdict(
-        mypy_pins(source.read_text(encoding="utf-8")), output, code
-    )
+    pins = source.read_text(encoding="utf-8")
+    ok, version = version_verdict(mypy_pins(pins), output, code)
     if not ok:
         raise CheckFailed(version)
+    ok, lock = lock_verdict(pins, installed_distributions())
+    if not ok:
+        raise CheckFailed(lock)
 
     with tempfile.TemporaryDirectory(prefix="auditor-mypy-") as tmp:
         results = [
@@ -358,4 +524,4 @@ def mypy_clean(root: Path) -> str:
     ok, message = verdict(results)
     if not ok:
         raise CheckFailed(message)
-    return f"{version}, {strict}, {message}"
+    return f"{version}, {lock}, {strict}, {message}"

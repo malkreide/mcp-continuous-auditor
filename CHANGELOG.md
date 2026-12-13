@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — check 8 holds what mypy installs with it, too
+
+`requirements-lint.txt` pinned mypy and its stubs. What mypy pulls in was
+free to move, and two of those packages decide what mypy sees.
+
+* **Five new pins, each with `# via`:** ast-serialize 0.13.1, librt 0.17.0,
+  mypy-extensions 1.2.0, pathspec 1.1.1, typing-extensions 4.16.0.
+  * mypy 2.4 parses with ast-serialize by default (`native_parser`) and runs
+    its compiled code on librt. It accepted any ast-serialize below 1.0 and
+    any librt from 0.16 on, so a release of either could change what mypy
+    reports under an unchanged mypy pin.
+  * pathspec serves `--exclude-gitignore`, which this repository does not set.
+    It is pinned all the same, because the chain does not ask what a package
+    is for.
+  * typing-extensions and mypy-extensions are mypy's runtime only. For checking,
+    mypy reads its own typeshed copies of both.
+* **Check 8 holds the chain** (`lock_verdict`), before mypy runs.
+  * It starts at mypy and at each pinned stub package and follows what each
+    installed package asks for outside an extra.
+  * Each package on that chain must be pinned with `==` at the version
+    installed. Each `# via` must name exactly the pinned packages that ask for
+    it.
+  * A dependency a new mypy gains turns check 8 red, with the line to add. A
+    line nothing asks for any more turns it red as well.
+  * The installed types-PyYAML is now held against its pin too. Nothing did
+    that before.
+  * Markers other than `extra` are not evaluated, because the registry is
+    stdlib only. A dependency counts if it is installed.
+* **`tests/test_typecheck_gate.py`** grows from 49 to 74 tests. Each of these
+  turns check 8 red: four weakenings of the real file (a line removed, a pin
+  off by one patch, a `# via` short of a parent, a line nothing asks for) and
+  one environment whose pathspec drifted. Six mutations of the guard each turn
+  the tests red.
+
+The cost: `tests.yml` installs this file together with the unpinned fastmcp,
+and pydantic and anyio already ask for typing-extensions 4.16.0 or newer, the
+pinned version. When pydantic raises that floor, the install step stops with a
+conflict until the pin is bumped. Not covered: hashes. `--require-hashes` would
+need a hash for every package on the install line, fastmcp's whole tree
+included.
+
 ### Changed — check 8 runs mypy `--strict`
 
 `mypy.ini` sets `strict = True`, and check 8 holds it there. The entry below

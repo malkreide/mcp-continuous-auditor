@@ -71,7 +71,8 @@ steps:
     by: "lint.yml::ruff::All gates (scripts/checks)"
     note: >-
       Check 8 (scripts/checks/typecheck.py) runs mypy at the version pinned in
-      requirements-lint.txt, with mypy.ini, over every directory check 7
+      requirements-lint.txt, with its stubs and every package it installs
+      pinned there as well, with mypy.ini, over every directory check 7
       compiles: scripts/, tests/, schemas/, promptfoo/providers. Strict:
       mypy.ini sets `strict = True`, and the check refuses a config that does
       not or takes part of it back — stricter than the template asks of a
