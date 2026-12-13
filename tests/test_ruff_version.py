@@ -32,12 +32,12 @@ import check_ruff_version as crv  # noqa: E402
 
 
 class RuffVersionTest(unittest.TestCase):
-    def test_matching_version_is_green(self):
+    def test_matching_version_is_green(self) -> None:
         ok, message = crv.compare("0.16.1", "ruff 0.16.1\n", 0)
         self.assertTrue(ok, message)
         self.assertIn("0.16.1", message)
 
-    def test_wrong_version_is_a_finding(self):
+    def test_wrong_version_is_a_finding(self) -> None:
         """The measured incident: an older Ruff sits earlier on PATH."""
         ok, message = crv.compare("0.16.1", "ruff 0.15.8\n", 0)
         self.assertFalse(ok)
@@ -47,12 +47,12 @@ class RuffVersionTest(unittest.TestCase):
         # next reader looks for the fault in the wrong file.
         self.assertIn("two texts", message)
 
-    def test_failing_invocation_is_a_finding(self):
+    def test_failing_invocation_is_a_finding(self) -> None:
         ok, message = crv.compare("0.16.1", "boom", 3)
         self.assertFalse(ok)
         self.assertIn("exited with 3", message)
 
-    def test_parse_version(self):
+    def test_parse_version(self) -> None:
         for raw, expected in [
             ("ruff 0.16.1", "0.16.1"),
             ("ruff 0.16.1+deadbeef", "0.16.1+deadbeef"),
@@ -64,12 +64,12 @@ class RuffVersionTest(unittest.TestCase):
 class AnchorTest(unittest.TestCase):
     """A missing anchor must be a finding, never a silent pass."""
 
-    def test_missing_pin_is_a_finding(self):
+    def test_missing_pin_is_a_finding(self) -> None:
         ok, message = crv.compare(None, "ruff 0.16.1\n", 0)
         self.assertFalse(ok)
         self.assertIn("anchor gone", message)
 
-    def test_unreadable_output_shape_is_a_finding(self):
+    def test_unreadable_output_shape_is_a_finding(self) -> None:
         """If upstream changes the output, the check must not do nothing."""
         for raw in ["Ruff, version 0.16.1", "", "0.16.1", "ruff\n"]:
             with self.subTest(raw=raw):
@@ -77,7 +77,7 @@ class AnchorTest(unittest.TestCase):
                 self.assertFalse(ok)
                 self.assertIn("does not answer in the form", message)
 
-    def test_the_real_pin_is_readable(self):
+    def test_the_real_pin_is_readable(self) -> None:
         """The guard must not be green because it cannot find the real pin."""
         text = (REPO_ROOT / crp.REQUIREMENTS).read_text(encoding="utf-8")
         self.assertIsNotNone(

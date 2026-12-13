@@ -76,7 +76,7 @@ class TempTreeTest(unittest.TestCase):
 class ReadPin(TempTreeTest):
     """The anchor: where the pin is read from, and how it fails."""
 
-    def test_the_real_pin_file_is_readable(self):
+    def test_the_real_pin_file_is_readable(self) -> None:
         """Against the file as it actually is — not a fixture of it.
 
         A parser proven only against synthetic input is proven against its own
@@ -85,7 +85,7 @@ class ReadPin(TempTreeTest):
         pin = read_pin()
         self.assertTrue(pin.startswith("v"), f"does not look like a tag: {pin!r}")
 
-    def test_the_pin_matches_the_one_the_documentation_uses(self):
+    def test_the_pin_matches_the_one_the_documentation_uses(self) -> None:
         """The connection to the other guard, spelled out.
 
         Without it, `PIN` could be renamed in the test module and this script
@@ -100,16 +100,16 @@ class ReadPin(TempTreeTest):
             "reads and the pin the documentation uses have come apart.",
         )
 
-    def test_a_missing_file_is_an_error(self):
+    def test_a_missing_file_is_an_error(self) -> None:
         with self.assertRaisesRegex(LookupError, "missing"):
             read_pin(self.tmp / "nope.py")
 
-    def test_a_missing_constant_is_an_error(self):
+    def test_a_missing_constant_is_an_error(self) -> None:
         """The anchor case: renamed away, and nothing invents a default."""
         with self.assertRaisesRegex(LookupError, "no module-level"):
             read_pin(self.pin_file('OTHER = "v1.2.3"\n'))
 
-    def test_the_constant_inside_a_docstring_does_not_count(self):
+    def test_the_constant_inside_a_docstring_does_not_count(self) -> None:
         """Why this parses instead of grepping.
 
         The real file mentions `PIN` in prose and in an error message. A regex
@@ -122,15 +122,15 @@ class ReadPin(TempTreeTest):
         )
         self.assertEqual(read_pin(path), "v3.0.0")
 
-    def test_a_computed_pin_is_refused(self):
+    def test_a_computed_pin_is_refused(self) -> None:
         path = self.pin_file('MAJOR = 3\nPIN = f"v{MAJOR}.0.0"\n')
         with self.assertRaisesRegex(LookupError, "not a plain string literal"):
             read_pin(path)
 
-    def test_an_annotated_assignment_is_read(self):
+    def test_an_annotated_assignment_is_read(self) -> None:
         self.assertEqual(read_pin(self.pin_file('PIN: str = "v4.1.0"\n')), "v4.1.0")
 
-    def test_the_default_resolves_at_call_time(self):
+    def test_the_default_resolves_at_call_time(self) -> None:
         """Written the obvious way, `PIN_FILE` would be a decoy.
 
         `def read_pin(path=PIN_FILE)` captures the constant when the function
@@ -146,12 +146,12 @@ class ReadPin(TempTreeTest):
 class Compare(unittest.TestCase):
     """The three states, and the rank between them."""
 
-    def test_in_sync(self):
+    def test_in_sync(self) -> None:
         ok, message = compare("v3.0.0", "v3.0.0", True)
         self.assertTrue(ok)
         self.assertIn("In sync", message)
 
-    def test_drift_names_both_versions(self):
+    def test_drift_names_both_versions(self) -> None:
         ok, message = compare("v3.0.0", "v3.2.0", True)
         self.assertFalse(ok)
         self.assertIn("v3.0.0", message)
@@ -159,12 +159,12 @@ class Compare(unittest.TestCase):
         # The message must say what it is NOT: a blocker.
         self.assertIn("block", message)
 
-    def test_a_pin_that_points_at_nothing_is_broken(self):
+    def test_a_pin_that_points_at_nothing_is_broken(self) -> None:
         ok, message = compare("v9.9.9", "v3.0.0", False)
         self.assertFalse(ok)
         self.assertTrue(message.startswith("BROKEN:"))
 
-    def test_broken_outranks_drift(self):
+    def test_broken_outranks_drift(self) -> None:
         """A tag that does not exist is a fact; being behind is a decision.
 
         Reported as drift, somebody raises the pin to the latest release and
@@ -174,7 +174,7 @@ class Compare(unittest.TestCase):
         _, message = compare("v9.9.9", "v3.0.0", False)
         self.assertNotIn("DRIFT", message)
 
-    def test_unmeasured_is_unknown_and_never_a_pass(self):
+    def test_unmeasured_is_unknown_and_never_a_pass(self) -> None:
         for latest, exists in ((None, True), ("v3.0.0", None), (None, None)):
             with self.subTest(latest=latest, exists=exists):
                 ok, message = compare("v3.0.0", latest, exists)
@@ -182,7 +182,7 @@ class Compare(unittest.TestCase):
                 self.assertTrue(message.startswith("UNKNOWN:"))
                 self.assertIn("NOT a pass", message)
 
-    def test_unknown_names_what_was_not_measured(self):
+    def test_unknown_names_what_was_not_measured(self) -> None:
         _, message = compare("v3.0.0", None, True)
         self.assertIn("the latest release", message)
         _, message = compare("v3.0.0", "v3.0.0", None)
@@ -190,7 +190,9 @@ class Compare(unittest.TestCase):
 
 
 class TheScript(unittest.TestCase):
-    def test_ANKER_an_unreadable_pin_exits_two_without_reaching_the_network(self):
+    def test_ANKER_an_unreadable_pin_exits_two_without_reaching_the_network(
+        self,
+    ) -> None:
         """Usage error and finding are different exits, and the first wins.
 
         Run with a pin file that cannot be read, it must fail on THAT — not on
@@ -214,7 +216,7 @@ class TheScript(unittest.TestCase):
         self.assertEqual(done.returncode, 2, done.stderr)
         self.assertIn("has no home", done.stderr)
 
-    def test_the_pin_file_constant_points_at_the_real_module(self):
+    def test_the_pin_file_constant_points_at_the_real_module(self) -> None:
         self.assertTrue(PIN_FILE.is_file(), f"{PIN_FILE} is missing")
         self.assertEqual(PIN_FILE.name, "test_quality_chain_table.py")
 
@@ -291,14 +293,14 @@ class TheSummaryStep(unittest.TestCase):
         )
         return done.stdout
 
-    def test_ANKER_the_in_sync_report_renders(self):
+    def test_ANKER_the_in_sync_report_renders(self) -> None:
         pin = read_pin()
         out = self.run_summary(self.report(latest=pin, exists=True))
         self.assertIn("Audit pin", out)
         self.assertNotIn("action needed", out)
         self.assertIn(pin, out)
 
-    def test_ANKER_the_drift_report_renders(self):
+    def test_ANKER_the_drift_report_renders(self) -> None:
         out = self.run_summary(self.report(latest="v99.0.0", exists=True))
         self.assertIn("action needed", out)
         self.assertIn("v99.0.0", out)
@@ -307,14 +309,14 @@ class TheSummaryStep(unittest.TestCase):
         self.assertIn("PIN", out)
         self.assertIn("reading what changed", out)
 
-    def test_ANKER_the_unknown_report_renders(self):
+    def test_ANKER_the_unknown_report_renders(self) -> None:
         """Not measured must survive rendering too — it is the state that
         hides."""
         out = self.run_summary(self.report(latest=None, exists=None))
         self.assertIn("action needed", out)
         self.assertIn("not measured", out)
 
-    def test_the_advice_follows_the_state(self):
+    def test_the_advice_follows_the_state(self) -> None:
         """The separation the script makes must survive into the summary.
 
         An earlier version printed the pin-raising steps for EVERY non-ok
@@ -340,17 +342,17 @@ class TheSummaryStep(unittest.TestCase):
                     " — the advice does not follow the state",
                 )
 
-    def test_broken_says_what_to_check_instead_of_bumping(self):
+    def test_broken_says_what_to_check_instead_of_bumping(self) -> None:
         out = self.run_summary(self.report(latest="v3.0.0", exists=False))
         self.assertIn("does not exist upstream", out)
         self.assertIn("Do NOT bump", out)
 
-    def test_unknown_says_the_pin_is_not_implicated(self):
+    def test_unknown_says_the_pin_is_not_implicated(self) -> None:
         out = self.run_summary(self.report(latest=None, exists=None))
         self.assertIn("Nothing was compared", out)
         self.assertIn("not implicated", out)
 
-    def test_a_missing_result_does_not_kill_the_summary(self):
+    def test_a_missing_result_does_not_kill_the_summary(self) -> None:
         """If the step before died, this one says WHY nothing is there — it
         does not write a second error over the first."""
         self.assertIn("No result", self.run_summary(""))
@@ -368,7 +370,7 @@ class TheSuiteStaysStdlibOnly(unittest.TestCase):
     repository, where pytest is the runner.
     """
 
-    def test_no_test_file_imports_pytest(self):
+    def test_no_test_file_imports_pytest(self) -> None:
         """PARSED, NOT GREPPED — and that distinction was measured too.
 
         The first version matched `^import pytest` per line and immediately
@@ -399,7 +401,7 @@ class TheSuiteStaysStdlibOnly(unittest.TestCase):
             f"{offenders}. Discovery fails on the import, not on an assertion.",
         )
 
-    def test_ANKER_the_scan_actually_sees_the_test_files(self):
+    def test_ANKER_the_scan_actually_sees_the_test_files(self) -> None:
         """A scan over an empty set passes and proves nothing."""
         found = list((REPO_ROOT / "tests").glob("test_*.py"))
         self.assertGreater(len(found), 20, f"only {len(found)} test files found")

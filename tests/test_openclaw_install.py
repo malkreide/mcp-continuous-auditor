@@ -16,7 +16,7 @@ BASH = shutil.which("bash")
 
 @unittest.skipUnless(BASH, "bash missing")
 class OpenClawInstallTest(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name)
@@ -71,12 +71,12 @@ class OpenClawInstallTest(unittest.TestCase):
             ]
         )
 
-    def test_listing_failure_stops_before_mutation(self):
+    def test_listing_failure_stops_before_mutation(self) -> None:
         result, calls = self.run_installer(LIST_RC="1")
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assert_no_mutation(calls)
 
-    def test_different_version_stops_before_rpc(self):
+    def test_different_version_stops_before_rpc(self) -> None:
         for version in ("2026.12.2", "2026X12X1", "2026.12.10"):
             with self.subTest(version=version):
                 self.calls.unlink(missing_ok=True)
@@ -84,17 +84,17 @@ class OpenClawInstallTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(calls, [["--version"]])
 
-    def test_malformed_listing_stops_before_mutation(self):
+    def test_malformed_listing_stops_before_mutation(self) -> None:
         result, calls = self.run_installer(JOBS="not JSON")
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assert_no_mutation(calls)
 
-    def test_wrong_listing_shape_stops_before_mutation(self):
+    def test_wrong_listing_shape_stops_before_mutation(self) -> None:
         result, calls = self.run_installer(JOBS='{"error":"unavailable"}')
         self.assertNotEqual(result.returncode, 0)
         self.assert_no_mutation(calls)
 
-    def test_disabled_duplicates_are_included(self):
+    def test_disabled_duplicates_are_included(self) -> None:
         result, calls = self.run_installer(
             JOBS='{"jobs":[{"name":"nightly-audit","id":"old","enabled":false}]}'
         )
@@ -102,30 +102,30 @@ class OpenClawInstallTest(unittest.TestCase):
         self.assertIn(["cron", "list", "--all", "--json"], calls)
         self.assert_no_mutation(calls)
 
-    def test_dry_run_does_not_contact_gateway(self):
+    def test_dry_run_does_not_contact_gateway(self) -> None:
         result, calls = self.run_installer(DRY_RUN="1", LIST_RC="1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse([a for a in calls if a[0] == "cron"])
         self.assertIn("--disabled", result.stdout)
 
-    def test_invalid_config_stops_before_mutation(self):
+    def test_invalid_config_stops_before_mutation(self) -> None:
         result, calls = self.run_installer(CONFIG_RC="1")
         self.assertNotEqual(result.returncode, 0)
         self.assert_no_mutation(calls)
 
-    def test_unavailable_model_stops_before_mutation(self):
+    def test_unavailable_model_stops_before_mutation(self) -> None:
         result, calls = self.run_installer(
             MODELS='{"models":[{"key":"test/good","available":false}]}'
         )
         self.assertNotEqual(result.returncode, 0)
         self.assert_no_mutation(calls)
 
-    def test_unknown_model_stops_before_mutation(self):
+    def test_unknown_model_stops_before_mutation(self) -> None:
         result, calls = self.run_installer(OPENCLAW_AUDIT_MODEL="test/missing")
         self.assertNotEqual(result.returncode, 0)
         self.assert_no_mutation(calls)
 
-    def test_create_is_disabled_and_strict(self):
+    def test_create_is_disabled_and_strict(self) -> None:
         result, calls = self.run_installer()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         create = next(a for a in calls if a[:2] == ["cron", "create"])
@@ -133,7 +133,7 @@ class OpenClawInstallTest(unittest.TestCase):
         self.assertEqual(create[create.index("--fallbacks") + 1], "")
         self.assertNotIn(["cron", "run", "nightly-audit"], calls)
 
-    def test_replace_edits_in_place_without_removing(self):
+    def test_replace_edits_in_place_without_removing(self) -> None:
         result, calls = self.run_installer(
             OPENCLAW_CRON_REPLACE="1",
             JOBS='{"jobs":[{"name":"nightly-audit","id":"old"}]}',
@@ -144,7 +144,7 @@ class OpenClawInstallTest(unittest.TestCase):
         self.assertEqual(edit[2], "old")
         self.assertIn("--disable", edit)
 
-    def test_ambiguous_duplicates_stop_even_with_replace(self):
+    def test_ambiguous_duplicates_stop_even_with_replace(self) -> None:
         result, calls = self.run_installer(
             OPENCLAW_CRON_REPLACE="1",
             JOBS='{"jobs":[{"name":"nightly-audit","id":"a"},{"name":"nightly-audit","id":"b"}]}',

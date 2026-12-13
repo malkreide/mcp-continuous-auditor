@@ -49,36 +49,36 @@ def _route(name: str, out: dict[str, str], report: Path) -> str:
 class CountRecordsTest(unittest.TestCase):
     """count_records must find the collection, or admit it cannot."""
 
-    def test_top_level_list(self):
+    def test_top_level_list(self) -> None:
         self.assertEqual(lp.count_records([1, 2, 3]), 3)
 
-    def test_empty_list_is_zero_not_none(self):
+    def test_empty_list_is_zero_not_none(self) -> None:
         # The distinction matters: 0 breaches a floor, None is a manifest bug.
         self.assertEqual(lp.count_records([]), 0)
 
-    def test_ckan_datastore_shape(self):
+    def test_ckan_datastore_shape(self) -> None:
         payload = {"success": True, "result": {"records": [{"a": 1}, {"a": 2}]}}
         self.assertEqual(lp.count_records(payload), 2)
 
-    def test_geojson_feature_collection(self):
+    def test_geojson_feature_collection(self) -> None:
         payload = {"type": "FeatureCollection", "features": [{}, {}, {}, {}]}
         self.assertEqual(lp.count_records(payload), 4)
 
-    def test_explicit_count_path_wins_over_inference(self):
+    def test_explicit_count_path_wins_over_inference(self) -> None:
         payload = {"features": [1, 2, 3], "entries": [1]}
         self.assertEqual(lp.count_records(payload, "entries"), 1)
 
-    def test_nested_count_path(self):
+    def test_nested_count_path(self) -> None:
         payload = {"result": {"inner": {"rows": [1, 2]}}}
         self.assertEqual(lp.count_records(payload, "result.inner.rows"), 2)
 
-    def test_unresolvable_count_path_is_none(self):
+    def test_unresolvable_count_path_is_none(self) -> None:
         self.assertIsNone(lp.count_records({"entries": []}, "nope.missing"))
 
-    def test_uncountable_payload_is_none(self):
+    def test_uncountable_payload_is_none(self) -> None:
         self.assertIsNone(lp.count_records({"status": "ok"}))
 
-    def test_scalar_at_count_path_is_none(self):
+    def test_scalar_at_count_path_is_none(self) -> None:
         # A number where a collection was expected is a manifest error, not a count.
         self.assertIsNone(lp.count_records({"total": 42}, "total"))
 
@@ -140,7 +140,7 @@ class _LiveProbeRun(unittest.TestCase):
 class LiveProbeRecallReportTest(_LiveProbeRun):
     """A floor breach must be reported and signalled — separately from drift."""
 
-    def test_breached_floor_sets_recall_drop_and_alert_but_not_drift(self):
+    def test_breached_floor_sets_recall_drop_and_alert_but_not_drift(self) -> None:
         report, out = self._run(
             {"entries": [1]}, {"min_count": 10, "count_path": "entries"}
         )
@@ -150,7 +150,7 @@ class LiveProbeRecallReportTest(_LiveProbeRun):
         self.assertEqual(out["alert"], "true")
         self.assertEqual(out["drift"], "false", "a recall drop is not schema drift")
 
-    def test_satisfied_floor_is_quiet(self):
+    def test_satisfied_floor_is_quiet(self) -> None:
         report, out = self._run(
             {"entries": list(range(20))}, {"min_count": 10, "count_path": "entries"}
         )
@@ -158,19 +158,19 @@ class LiveProbeRecallReportTest(_LiveProbeRun):
         self.assertIn("recall 20 ≥ floor 10", report)
         self.assertEqual(out["alert"], "false")
 
-    def test_zero_records_breaches_the_floor(self):
+    def test_zero_records_breaches_the_floor(self) -> None:
         # The termdat case: a well-formed, entirely empty result.
         _, out = self._run({"entries": []}, {"min_count": 1, "count_path": "entries"})
         self.assertEqual(out["recall_drop"], "true")
 
-    def test_uncountable_payload_is_an_error_not_a_silent_pass(self):
+    def test_uncountable_payload_is_an_error_not_a_silent_pass(self) -> None:
         report, out = self._run({"status": "ok"}, {"min_count": 5})
         self.assertIn("no countable collection", report)
         self.assertEqual(out["recall_drop"], "false")
         # The floor was never compared, so the run may not clear anything.
         self.assertNotIn("alert", out)
 
-    def test_probe_without_min_count_is_unaffected(self):
+    def test_probe_without_min_count_is_unaffected(self) -> None:
         report, out = self._run({"entries": []}, {})
         self.assertNotIn("Recall below floor", report)
         self.assertEqual(out["recall_drop"], "false")
@@ -190,14 +190,14 @@ class LiveProbeVerdictTest(_LiveProbeRun):
     def _fails(self, probe):
         raise urllib.error.HTTPError(probe["url"], 409, "Conflict", Message(), None)
 
-    def test_a_failed_fetch_writes_no_verdict(self):
+    def test_a_failed_fetch_writes_no_verdict(self) -> None:
         report, out = self._run({}, {}, fetch=self._fails)
         self.assertIn("HTTP Error 409", report)
         self.assertNotIn("alert", out)
         self.assertEqual(out["drift"], "false")
         self.assertEqual(_route("live-probe", out, self.dir / "report.md"), di.UNKNOWN)
 
-    def test_one_failed_probe_keeps_the_others_from_clearing(self):
+    def test_one_failed_probe_keeps_the_others_from_clearing(self) -> None:
         probes = [
             {"name": "ok", "fixture": "f", "url": "https://example.invalid/ok"},
             {"name": "bad", "fixture": "f", "url": "https://example.invalid/bad"},
@@ -213,7 +213,7 @@ class LiveProbeVerdictTest(_LiveProbeRun):
         self.assertNotIn("alert", out)
         self.assertEqual(_route("live-probe", out, self.dir / "report.md"), di.UNKNOWN)
 
-    def test_drift_is_a_finding_even_when_a_sibling_failed(self):
+    def test_drift_is_a_finding_even_when_a_sibling_failed(self) -> None:
         probes = [
             {"name": "moved", "fixture": "f", "url": "https://example.invalid/m"},
             {"name": "bad", "fixture": "f", "url": "https://example.invalid/bad"},
@@ -228,7 +228,7 @@ class LiveProbeVerdictTest(_LiveProbeRun):
         self.assertEqual(out["alert"], "true")
         self.assertEqual(_route("live-probe", out, self.dir / "report.md"), di.FINDING)
 
-    def test_an_empty_manifest_compared_nothing(self):
+    def test_an_empty_manifest_compared_nothing(self) -> None:
         _, out = self._run({}, {}, probes=[])
         self.assertNotIn("alert", out)
         self.assertEqual(_route("live-probe", out, self.dir / "report.md"), di.UNKNOWN)
@@ -237,14 +237,14 @@ class LiveProbeVerdictTest(_LiveProbeRun):
 class AlertVerdictTest(unittest.TestCase):
     """The one rule both probes hand to drift_issue.py."""
 
-    def test_a_finding_is_true_whatever_else_failed(self):
+    def test_a_finding_is_true_whatever_else_failed(self) -> None:
         self.assertEqual(lp.alert_verdict(finding=True, incomplete=False), "true")
         self.assertEqual(lp.alert_verdict(finding=True, incomplete=True), "true")
 
-    def test_complete_and_quiet_is_false(self):
+    def test_complete_and_quiet_is_false(self) -> None:
         self.assertEqual(lp.alert_verdict(finding=False, incomplete=False), "false")
 
-    def test_incomplete_and_quiet_is_no_verdict(self):
+    def test_incomplete_and_quiet_is_no_verdict(self) -> None:
         self.assertIsNone(lp.alert_verdict(finding=False, incomplete=True))
 
 
@@ -268,7 +268,7 @@ class RecallCanaryTest(unittest.TestCase):
         },
     ]
 
-    def test_floor_breach_is_reported_per_canary(self):
+    def test_floor_breach_is_reported_per_canary(self) -> None:
         payloads = {"a": {"entries": [1]}, "b": {"entries": [1, 2]}}
         recall, errors, ok = rc.evaluate(
             self.CANARIES, lambda tool, args: payloads[args["q"]]
@@ -278,7 +278,7 @@ class RecallCanaryTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(ok), 1)
 
-    def test_a_failing_call_does_not_stop_the_rest(self):
+    def test_a_failing_call_does_not_stop_the_rest(self) -> None:
         def caller(tool, args):
             if args["q"] == "a":
                 raise RuntimeError("upstream 503")
@@ -289,7 +289,7 @@ class RecallCanaryTest(unittest.TestCase):
         self.assertIn("upstream 503", errors[0])
         self.assertEqual(len(ok), 1, "the second canary must still have run")
 
-    def test_uncountable_output_is_an_error(self):
+    def test_uncountable_output_is_an_error(self) -> None:
         recall, errors, _ok = rc.evaluate(
             [{"name": "x", "tool": "t", "min_count": 1, "count_path": "nope"}],
             lambda tool, args: {"entries": [1]},
@@ -298,12 +298,12 @@ class RecallCanaryTest(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("no countable collection", errors[0])
 
-    def test_report_names_the_scope_default_as_first_suspect(self):
+    def test_report_names_the_scope_default_as_first_suspect(self) -> None:
         report = rc.build_report(self.CANARIES, ["- 📉 `many`: 1"], [], [])
         self.assertIn("Recall below floor", report)
         self.assertIn("omitted", report)
 
-    def test_tool_payload_parses_a_json_text_block(self):
+    def test_tool_payload_parses_a_json_text_block(self) -> None:
         class Block:
             text = '{"entries": [1, 2, 3]}'
 
@@ -312,14 +312,14 @@ class RecallCanaryTest(unittest.TestCase):
 
         self.assertEqual(rc._tool_payload(Result()), {"entries": [1, 2, 3]})
 
-    def test_tool_payload_falls_back_to_structured_content(self):
+    def test_tool_payload_falls_back_to_structured_content(self) -> None:
         class Result:
             content = None
             structured_content = {"entries": [1]}  # noqa: RUF012 - throwaway stub, not shared state
 
         self.assertEqual(rc._tool_payload(Result()), {"entries": [1]})
 
-    def test_tool_payload_refuses_an_error_result(self):
+    def test_tool_payload_refuses_an_error_result(self) -> None:
         """`Unknown tool`, a validation error, a tool that raised: the server
         answers all of them with an ordinary result flagged as an error. Parsed
         as a payload, the text was then "uncountable" and the report advised
@@ -332,7 +332,7 @@ class RecallCanaryTest(unittest.TestCase):
                     rc._tool_payload(result)
                 self.assertIn("Unknown tool: search_terms", str(cm.exception))
 
-    def test_manifest_ships_valid_json_with_required_keys(self):
+    def test_manifest_ships_valid_json_with_required_keys(self) -> None:
         path = (
             Path(__file__).resolve().parents[1]
             / "scripts"
@@ -425,7 +425,7 @@ class RecallCanaryRoutingTest(unittest.TestCase):
         report = report_path.read_text(encoding="utf-8")
         return report, out, _route("recall-canary", out, report_path)
 
-    def test_a_tool_the_server_lacks_is_a_failed_call_and_clears_nothing(self):
+    def test_a_tool_the_server_lacks_is_a_failed_call_and_clears_nothing(self) -> None:
         report, out, state = self._run(
             lambda tool, args: _Result(f"Unknown tool: {tool}", is_error=True)
         )
@@ -436,7 +436,7 @@ class RecallCanaryRoutingTest(unittest.TestCase):
         self.assertNotIn("alert", out)
         self.assertEqual(state, di.UNKNOWN)
 
-    def test_one_failed_canary_keeps_the_run_from_clearing(self):
+    def test_one_failed_canary_keeps_the_run_from_clearing(self) -> None:
         def answer(tool, args):
             if args["q"] == "b":
                 return _Result("upstream 503", is_error=True)
@@ -447,13 +447,13 @@ class RecallCanaryRoutingTest(unittest.TestCase):
         self.assertNotIn("alert", out)
         self.assertEqual(state, di.UNKNOWN)
 
-    def test_an_uncountable_answer_clears_nothing(self):
+    def test_an_uncountable_answer_clears_nothing(self) -> None:
         report, out, state = self._run(lambda tool, args: _Result("## Markdown"))
         self.assertIn("no countable collection", report)
         self.assertNotIn("alert", out)
         self.assertEqual(state, di.UNKNOWN)
 
-    def test_a_breach_is_a_finding_even_when_a_sibling_failed(self):
+    def test_a_breach_is_a_finding_even_when_a_sibling_failed(self) -> None:
         def answer(tool, args):
             if args["q"] == "b":
                 return _Result("upstream 503", is_error=True)
@@ -463,7 +463,7 @@ class RecallCanaryRoutingTest(unittest.TestCase):
         self.assertEqual(out["alert"], "true")
         self.assertEqual(state, di.FINDING)
 
-    def test_every_canary_measured_above_its_floor_clears(self):
+    def test_every_canary_measured_above_its_floor_clears(self) -> None:
         _, out, state = self._run(lambda tool, args: _entries(20))
         self.assertEqual(out["errors"], "false")
         self.assertEqual(out["alert"], "false")

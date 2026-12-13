@@ -63,77 +63,77 @@ def _write(root: pathlib.Path, files: dict[str, str]) -> None:
 
 
 class PinTest(unittest.TestCase):
-    def test_the_pin_is_read_among_the_other_pins(self):
+    def test_the_pin_is_read_among_the_other_pins(self) -> None:
         text = "# lint\nruff==0.16.9\nmypy==2.4.1\ntypes-PyYAML==6.0.12\n"
         self.assertEqual(mypy_pins(text), ["2.4.1"])
 
-    def test_a_comment_is_not_a_pin(self):
+    def test_a_comment_is_not_a_pin(self) -> None:
         self.assertEqual(mypy_pins("# mypy==9.9.9\nmypy==2.4.1  # pinned\n"), ["2.4.1"])
 
-    def test_a_package_that_merely_starts_with_mypy_is_not_the_pin(self):
+    def test_a_package_that_merely_starts_with_mypy_is_not_the_pin(self) -> None:
         self.assertEqual(mypy_pins("mypy-extensions==1.2.0\nmypy_boto3==1\n"), [])
 
-    def test_two_versions_are_both_reported(self):
+    def test_two_versions_are_both_reported(self) -> None:
         self.assertEqual(mypy_pins("mypy==2.4.1\nmypy==2.3.0\n"), ["2.3.0", "2.4.1"])
 
-    def test_the_repository_pins_mypy_exactly_once(self):
+    def test_the_repository_pins_mypy_exactly_once(self) -> None:
         """The anchor: no pin and check 8 is red on every run."""
         text = (REPO_ROOT / REQUIREMENTS).read_text(encoding="utf-8")
         self.assertEqual(len(mypy_pins(text)), 1, text)
 
 
 class VersionVerdictTest(unittest.TestCase):
-    def test_the_pinned_version_passes(self):
+    def test_the_pinned_version_passes(self) -> None:
         ok, message = version_verdict(["2.4.1"], "mypy 2.4.1 (compiled: yes)\n", 0)
         self.assertTrue(ok)
         self.assertIn("2.4.1", message)
 
-    def test_another_version_fails_and_names_both(self):
+    def test_another_version_fails_and_names_both(self) -> None:
         ok, message = version_verdict(["2.4.1"], "mypy 2.3.0 (compiled: yes)", 0)
         self.assertFalse(ok)
         self.assertIn("2.3.0 runs", message)
         self.assertIn("pins 2.4.1", message)
 
-    def test_a_missing_mypy_fails_rather_than_skips(self):
+    def test_a_missing_mypy_fails_rather_than_skips(self) -> None:
         ok, message = version_verdict(["2.4.1"], "python: No module named mypy", 1)
         self.assertFalse(ok)
         self.assertIn("FAIL rather than skip", message)
         self.assertIn("No module named mypy", message)
 
-    def test_no_pin_is_a_finding(self):
+    def test_no_pin_is_a_finding(self) -> None:
         ok, message = version_verdict([], "mypy 2.4.1", 0)
         self.assertFalse(ok)
         self.assertIn("pins no mypy", message)
 
-    def test_two_pins_are_a_contradiction(self):
+    def test_two_pins_are_a_contradiction(self) -> None:
         ok, message = version_verdict(["2.3.0", "2.4.1"], "mypy 2.4.1", 0)
         self.assertFalse(ok)
         self.assertIn("contradiction", message)
 
 
 class VerdictTest(unittest.TestCase):
-    def test_green_when_both_runs_exit_zero(self):
+    def test_green_when_both_runs_exit_zero(self) -> None:
         ok, message = verdict([("a", 0, "Success"), ("b", 0, "Success")])
         self.assertTrue(ok)
         self.assertEqual(message, "clean: a; b")
 
-    def test_both_failing_runs_are_named(self):
+    def test_both_failing_runs_are_named(self) -> None:
         ok, message = verdict([("a", 1, "a.py:1: error"), ("b", 1, "b.py:2: error")])
         self.assertFalse(ok)
         self.assertIn("a:\na.py:1: error", message)
         self.assertIn("b:\nb.py:2: error", message)
 
-    def test_a_healthy_run_is_not_blamed(self):
+    def test_a_healthy_run_is_not_blamed(self) -> None:
         ok, message = verdict([("a", 0, "Success"), ("b", 1, "b.py:2: error")])
         self.assertFalse(ok)
         self.assertNotIn("a:", message)
 
-    def test_mypy_failing_itself_is_red_too(self):
+    def test_mypy_failing_itself_is_red_too(self) -> None:
         """Exit 2: a bad flag, a duplicate module. Not a type error, still red."""
         ok, _ = verdict([("b", 2, "error: Source file found twice")])
         self.assertFalse(ok)
 
-    def test_missing_stubs_say_how_to_get_them(self):
+    def test_missing_stubs_say_how_to_get_them(self) -> None:
         output = (
             'x.py:1: error: Library stubs not installed for "yaml"  [import-untyped]'
         )
@@ -141,7 +141,7 @@ class VerdictTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("requirements-lint.txt", message)
 
-    def test_a_duplicate_module_says_what_causes_it(self):
+    def test_a_duplicate_module_says_what_causes_it(self) -> None:
         output = (
             "scripts/x.py: error: Source file found twice under different module "
             'names: "x" and "scripts.x"'
@@ -152,7 +152,7 @@ class VerdictTest(unittest.TestCase):
 
 
 class ImportsThePackageTest(unittest.TestCase):
-    def test_absolute_imports_of_the_package_count(self):
+    def test_absolute_imports_of_the_package_count(self) -> None:
         for source in (
             "import scripts",
             "import scripts.checks",
@@ -164,7 +164,7 @@ class ImportsThePackageTest(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertTrue(imports_the_package(source))
 
-    def test_everything_else_does_not(self):
+    def test_everything_else_does_not(self) -> None:
         for source in (
             "import sibling",
             "import scriptsx",
@@ -186,7 +186,7 @@ class PartitionTest(unittest.TestCase):
         _write(root, files)
         return root
 
-    def test_each_file_goes_to_the_run_its_imports_need(self):
+    def test_each_file_goes_to_the_run_its_imports_need(self) -> None:
         root = self._tree(
             {
                 "scripts/__init__.py": "",
@@ -217,16 +217,16 @@ class PartitionTest(unittest.TestCase):
         )
         self.assertEqual(empty, [])
 
-    def test_a_directory_without_python_is_reported(self):
+    def test_a_directory_without_python_is_reported(self) -> None:
         root = self._tree({"scripts/a.py": "", "tests/test_x.py": ""})
         _, _, empty = partition(root)
         self.assertEqual(empty, ["schemas", "promptfoo/providers"])
 
-    def test_the_directories_are_the_ones_check_7_compiles(self):
+    def test_the_directories_are_the_ones_check_7_compiles(self) -> None:
         """A directory added there cannot be parsed but not type-checked."""
         self.assertEqual(DIRECTORIES, COMPILED)
 
-    def test_the_repository_has_tests_in_both_runs(self):
+    def test_the_repository_has_tests_in_both_runs(self) -> None:
         """The anchor for the classification: if no test imported the package
         any more, the partition would still work — but this file would no
         longer prove it on the real tree."""
@@ -250,13 +250,13 @@ class InvocationTest(unittest.TestCase):
         self.assertEqual(len(runs), 2)
         return runs
 
-    def test_the_top_level_run_sees_every_directory_as_sys_path_does(self):
+    def test_the_top_level_run_sees_every_directory_as_sys_path_does(self) -> None:
         (_, argv, env), _ = self._runs()
         expected = os.pathsep.join(str(self.ROOT / d) for d in DIRECTORIES)
         self.assertEqual(env["MYPYPATH"], expected)
         self.assertEqual(argv[-2:], ["scripts/a.py", "tests/test_bare.py"])
 
-    def test_the_package_run_drops_a_mypypath_from_the_caller(self):
+    def test_the_package_run_drops_a_mypypath_from_the_caller(self) -> None:
         """Kept, it would bring back the duplicate module (measured)."""
         _, (_, argv, env) = self._runs({"MYPYPATH": "/somewhere", "HOME": "/h"})
         self.assertNotIn("MYPYPATH", env)
@@ -264,11 +264,11 @@ class InvocationTest(unittest.TestCase):
         self.assertEqual(argv[-2:], ["scripts/checks/c.py", "tests/test_pkg.py"])
         self.assertIn("--follow-imports=silent", argv)
 
-    def test_the_top_level_run_does_not_silence_followed_imports(self):
+    def test_the_top_level_run_does_not_silence_followed_imports(self) -> None:
         (_, argv, _), _ = self._runs()
         self.assertNotIn("--follow-imports=silent", argv)
 
-    def test_both_runs_read_the_config_and_keep_separate_caches(self):
+    def test_both_runs_read_the_config_and_keep_separate_caches(self) -> None:
         caches = []
         for _, argv, env in self._runs():
             self.assertEqual(argv[:3], [sys.executable, "-m", "mypy"])
@@ -302,23 +302,23 @@ class AnchorTest(unittest.TestCase):
             (root / CONFIG).write_text("[mypy]\n", encoding="utf-8")
         return root
 
-    def test_without_requirements(self):
+    def test_without_requirements(self) -> None:
         with self.assertRaisesRegex(CheckFailed, "not readable"):
             mypy_clean(self._tree(requirements=False))
 
-    def test_without_config(self):
+    def test_without_config(self) -> None:
         with self.assertRaisesRegex(CheckFailed, "mypy.ini does not exist"):
             mypy_clean(self._tree(config=False))
 
-    def test_a_directory_without_python(self):
+    def test_a_directory_without_python(self) -> None:
         with self.assertRaisesRegex(CheckFailed, "no Python under schemas"):
             mypy_clean(self._tree(drop=("schemas/s.py",)))
 
-    def test_without_the_package(self):
+    def test_without_the_package(self) -> None:
         with self.assertRaisesRegex(CheckFailed, "no scripts/checks/"):
             mypy_clean(self._tree(drop=("scripts/checks/c.py",)))
 
-    def test_the_repository_carries_the_config(self):
+    def test_the_repository_carries_the_config(self) -> None:
         self.assertTrue((REPO_ROOT / CONFIG).is_file())
 
 
@@ -371,12 +371,12 @@ class RealMypyTest(unittest.TestCase):
         )
         return root
 
-    def test_both_import_models_pass(self):
+    def test_both_import_models_pass(self) -> None:
         message = mypy_clean(self._tree())
         self.assertIn("clean: 5 top-level module(s)", message)
         self.assertIn("3 file(s) of or importing the package", message)
 
-    def test_a_type_error_in_a_script_is_found_and_located(self):
+    def test_a_type_error_in_a_script_is_found_and_located(self) -> None:
         root = self._tree(
             **{"scripts/sibling.py": "def answer() -> int:\n    return 'x'\n"}
         )
@@ -388,14 +388,14 @@ class RealMypyTest(unittest.TestCase):
         # one error, reported once.
         self.assertNotIn("importing the package `scripts`:", str(cm.exception))
 
-    def test_a_type_error_in_the_package_is_found(self):
+    def test_a_type_error_in_the_package_is_found(self) -> None:
         root = self._tree(**{"scripts/checks/check.py": "value: int = 'x'\n"})
         with self.assertRaises(CheckFailed) as cm:
             mypy_clean(root)
         self.assertIn("importing the package `scripts`:", str(cm.exception))
         self.assertIn("scripts/checks/check.py:1", str(cm.exception))
 
-    def test_a_type_error_in_each_other_directory_is_found(self):
+    def test_a_type_error_in_each_other_directory_is_found(self) -> None:
         for rel in (
             "tests/test_bare.py",
             "tests/test_package.py",
@@ -409,12 +409,12 @@ class RealMypyTest(unittest.TestCase):
                 self.assertIn(f"{rel}:1", str(cm.exception))
                 self.assertIn("[assignment]", str(cm.exception))
 
-    def test_a_mypypath_in_the_environment_changes_nothing(self):
+    def test_a_mypypath_in_the_environment_changes_nothing(self) -> None:
         root = self._tree()
         with mock.patch.dict(os.environ, {"MYPYPATH": str(root / "scripts")}):
             self.assertIn("clean", mypy_clean(root))
 
-    def test_nothing_is_written_into_the_tree(self):
+    def test_nothing_is_written_into_the_tree(self) -> None:
         root = self._tree()
         before = sorted(p.relative_to(root) for p in root.rglob("*"))
         mypy_clean(root)

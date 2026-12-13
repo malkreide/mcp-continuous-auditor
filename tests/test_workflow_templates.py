@@ -31,12 +31,12 @@ BROKEN = "name: ci\non:\n  push:\n   bad: [unclosed\n"
 
 
 class WorkflowTemplateTest(unittest.TestCase):
-    def test_well_formed_templates_pass(self):
+    def test_well_formed_templates_pass(self) -> None:
         ok, message = cwt.compare({"ci.yml.template": GOOD, "b.yml.template": GOOD})
         self.assertTrue(ok, message)
         self.assertIn("2 template(s) parse", message)
 
-    def test_a_broken_template_is_named(self):
+    def test_a_broken_template_is_named(self) -> None:
         ok, message = cwt.compare({"ci.yml.template": GOOD, "bad.yml.template": BROKEN})
         self.assertFalse(ok)
         self.assertIn("bad.yml.template", message)
@@ -44,7 +44,7 @@ class WorkflowTemplateTest(unittest.TestCase):
         # falschen File.
         self.assertNotIn("ci.yml.template", message)
 
-    def test_every_broken_template_is_reported_not_just_the_first(self):
+    def test_every_broken_template_is_reported_not_just_the_first(self) -> None:
         """Ein Lauf soll alle nennen; sonst kostet jeder Fehler eine Runde."""
         ok, message = cwt.compare({"a.yml.template": BROKEN, "b.yml.template": BROKEN})
         self.assertFalse(ok)
@@ -53,12 +53,12 @@ class WorkflowTemplateTest(unittest.TestCase):
 
 
 class AnchorTest(unittest.TestCase):
-    def test_no_templates_is_a_finding_not_a_pass(self):
+    def test_no_templates_is_a_finding_not_a_pass(self) -> None:
         ok, message = cwt.compare({})
         self.assertFalse(ok)
         self.assertIn("did they move", message)
 
-    def test_the_real_templates_are_found_and_parse(self):
+    def test_the_real_templates_are_found_and_parse(self) -> None:
         """The guard must not be green because the glob found nothing."""
         templates = cwt.read_templates(REPO_ROOT)
         self.assertTrue(

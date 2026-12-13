@@ -83,7 +83,7 @@ def _own():
 
 
 class ExecutingStepsTest(unittest.TestCase):
-    def test_every_step_is_collected_including_uses(self):
+    def test_every_step_is_collected_including_uses(self) -> None:
         """`uses:` steps carry shipped behaviour too — skipping them left a
         hole in the completeness claim (found in review of #55)."""
         self.assertEqual(
@@ -96,24 +96,24 @@ class ExecutingStepsTest(unittest.TestCase):
             ],
         )
 
-    def test_uses_step_identity_falls_back_to_the_action_spec(self):
+    def test_uses_step_identity_falls_back_to_the_action_spec(self) -> None:
         wf = "jobs:\n  j:\n    steps:\n      - uses: actions/checkout@v4\n"
         self.assertEqual(
             dg.workflow_steps(wf, "x.yml"), ["x.yml::j::actions/checkout@v4"]
         )
 
-    def test_unnamed_step_still_yields_a_key(self):
+    def test_unnamed_step_still_yields_a_key(self) -> None:
         wf = "jobs:\n  j:\n    steps:\n      - run: echo hi\n"
         self.assertEqual(dg.workflow_steps(wf, "x.yml"), ["x.yml::j::(unnamed)"])
 
 
 class CompareTest(unittest.TestCase):
-    def test_fully_classified_passes_with_the_gap_warned(self):
+    def test_fully_classified_passes_with_the_gap_warned(self) -> None:
         errors, warnings = dg.compare(_steps(), _own(), TABLE)
         self.assertEqual(errors, [])
         self.assertEqual(warnings, ["ci.yml.template::verify::Type-check"])
 
-    def test_unclassified_step_is_an_error(self):
+    def test_unclassified_step_is_an_error(self) -> None:
         """Genau einen Eintrag entfernen — genau ein Befund."""
         table = {"steps": dict(TABLE["steps"])}
         del table["steps"]["ci.yml.template::verify::Type-check"]
@@ -122,31 +122,31 @@ class CompareTest(unittest.TestCase):
         self.assertTrue(errors[0].startswith("UNCLASSIFIED:"), errors[0])
         self.assertIn("Type-check", errors[0])
 
-    def test_empty_table_flags_every_step(self):
+    def test_empty_table_flags_every_step(self) -> None:
         errors, _ = dg.compare(_steps(), _own(), {})
         self.assertEqual(len(errors), 4)
         self.assertTrue(all(e.startswith("UNCLASSIFIED:") for e in errors), errors)
 
-    def test_stale_entry_is_an_error(self):
+    def test_stale_entry_is_an_error(self) -> None:
         table = {"steps": dict(TABLE["steps"])}
         table["steps"]["ci.yml.template::verify::Gone"] = {"status": "setup"}
         errors, _ = dg.compare(_steps(), _own(), table)
         self.assertEqual(len(errors), 1)
         self.assertTrue(errors[0].startswith("STALE:"), errors[0])
 
-    def test_mirror_pointing_at_a_missing_own_step_is_an_error(self):
+    def test_mirror_pointing_at_a_missing_own_step_is_an_error(self) -> None:
         """The claim must fail the day the own step is deleted."""
         errors, _ = dg.compare(_steps(), set(), TABLE)
         self.assertEqual(len(errors), 1)
         self.assertTrue(errors[0].startswith("BROKEN MIRROR:"), errors[0])
 
-    def test_mirror_without_by_is_an_error(self):
+    def test_mirror_without_by_is_an_error(self) -> None:
         table = {"steps": dict(TABLE["steps"])}
         table["steps"]["ci.yml.template::verify::Lint"] = {"status": "mirrored"}
         errors, _ = dg.compare(_steps(), _own(), table)
         self.assertTrue(errors[0].startswith("BROKEN MIRROR:"), errors[0])
 
-    def test_target_only_without_note_is_an_error(self):
+    def test_target_only_without_note_is_an_error(self) -> None:
         table = {"steps": dict(TABLE["steps"])}
         table["steps"]["ci.yml.template::verify::Type-check"] = {
             "status": "target-only"
@@ -154,19 +154,19 @@ class CompareTest(unittest.TestCase):
         errors, _ = dg.compare(_steps(), _own(), table)
         self.assertTrue(errors[0].startswith("UNJUSTIFIED:"), errors[0])
 
-    def test_gap_without_note_is_an_error(self):
+    def test_gap_without_note_is_an_error(self) -> None:
         table = {"steps": dict(TABLE["steps"])}
         table["steps"]["ci.yml.template::verify::Type-check"] = {"status": "gap"}
         errors, _ = dg.compare(_steps(), _own(), table)
         self.assertTrue(errors[0].startswith("UNJUSTIFIED:"), errors[0])
 
-    def test_unknown_status_is_an_error(self):
+    def test_unknown_status_is_an_error(self) -> None:
         table = {"steps": dict(TABLE["steps"])}
         table["steps"]["ci.yml.template::verify::Type-check"] = {"status": "maybe"}
         errors, _ = dg.compare(_steps(), _own(), table)
         self.assertTrue(errors[0].startswith("BAD STATUS:"), errors[0])
 
-    def test_setup_needs_no_note(self):
+    def test_setup_needs_no_note(self) -> None:
         table = {"steps": dict(TABLE["steps"])}
         table["steps"]["ci.yml.template::verify::Type-check"] = {"status": "setup"}
         errors, warnings = dg.compare(_steps(), _own(), table)
@@ -189,7 +189,7 @@ jobs:
         run: uv run bandit -r src/
 """
 
-    def test_duplicate_identities_are_an_error(self):
+    def test_duplicate_identities_are_an_error(self) -> None:
         steps = dg.workflow_steps(self.DUPLICATE, "ci.yml.template")
         self.assertEqual(len(steps), 2, "both steps must reach compare()")
         table = {
@@ -206,21 +206,21 @@ jobs:
             f"a second step named Lint passed unseen: {errors}",
         )
 
-    def test_several_unnamed_steps_in_one_job_are_ambiguous(self):
+    def test_several_unnamed_steps_in_one_job_are_ambiguous(self) -> None:
         wf = "jobs:\n  j:\n    steps:\n      - run: a\n      - run: b\n"
         errors, _ = dg.compare(dg.workflow_steps(wf, "x.yml"), set(), {})
         self.assertTrue(any(e.startswith("AMBIGUOUS:") for e in errors), errors)
 
 
 class RealRepoTest(unittest.TestCase):
-    def test_the_real_repo_passes(self):
+    def test_the_real_repo_passes(self) -> None:
         """A guard that does not fit the real files checks nothing."""
         template_steps, own_steps, table = dg.collect(REPO_ROOT)
         self.assertTrue(template_steps, "no shipped templates found")
         errors, _ = dg.compare(template_steps, own_steps, table)
         self.assertEqual(errors, [], "\n".join(errors))
 
-    def test_the_original_gap_is_recorded_as_mirrored(self):
+    def test_the_original_gap_is_recorded_as_mirrored(self) -> None:
         """`ruff check` is why this guard exists — it must not silently drift
         back to unclassified or target-only.
 

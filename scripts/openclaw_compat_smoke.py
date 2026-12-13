@@ -30,7 +30,7 @@ def local_model_catalog():
     unexpected = []
 
     class Catalog(BaseHTTPRequestHandler):
-        def do_GET(self):
+        def do_GET(self) -> None:
             if self.path != "/v1/models":
                 unexpected.append(("GET", self.path))
                 self.send_error(503)
@@ -49,7 +49,7 @@ def local_model_catalog():
             self.end_headers()
             self.wfile.write(body)
 
-        def do_POST(self):
+        def do_POST(self) -> None:
             unexpected.append(("POST", self.path))
             self.send_error(503, "Inference is forbidden in the compatibility smoke")
 
