@@ -90,6 +90,7 @@ import tempfile
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+from .. import lint_hashes
 from ._core import CheckFailed, register
 from .hygiene import COMPILED
 
@@ -138,10 +139,8 @@ SILENCERS = ("ignore_errors", "disable_error_code")
 PIN = re.compile(r"^\s*mypy\s*==\s*([0-9][^\s;]*)")
 VERSION = re.compile(r"^mypy (\S+)")
 
-# A requirement line's name, and a line that pins exactly (`name==version`).
+# The name a requirement of a distribution's metadata starts with.
 NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
-EXACT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;]+)\s*$")
-VIA = re.compile(r"^\s*via\s+(\S.*)$")
 # Stub-only packages, by the two names PEP 561 and typeshed give them. mypy
 # reads them, so they belong to the verdict as mypy itself does.
 STUBS = re.compile(r"^types-|-stubs$")
@@ -182,33 +181,25 @@ def version_verdict(pins: list[str], output: str, returncode: int) -> tuple[bool
     return True, f"mypy {pins[0]}, as pinned"
 
 
-def normalize(name: str) -> str:
-    """PEP 503: `typing_extensions` and `Typing-Extensions` are one package."""
-    return re.sub(r"[-_.]+", "-", name).lower()
+normalize = lint_hashes.normalize
 
 
 def exact_pins(text: str) -> tuple[dict[str, tuple[str, frozenset[str]]], list[str]]:
     """Pure: `({name: (version, via)}, names pinned more than once)`.
 
-    Only `name==version` lines count as pins; `via` holds the names after a
-    `# via` comment, empty for a package the file installs for itself.
+    Read through `lint_hashes`, the parser that follows pip: a pin's hashes
+    continue its line, and its `# via` follows them on a line of its own
+    (or ends the pin's line, in a file without hashes). Only `name==version`
+    pins count; `via` is empty for a package the file installs for itself.
     """
     pinned: dict[str, tuple[str, frozenset[str]]] = {}
     twice: list[str] = []
-    for line in text.splitlines():
-        spec, _, comment = line.partition("#")
-        found = EXACT.match(spec)
-        if found is None:
+    for req in lint_hashes.requirements(text):
+        if req.version is None:
             continue
-        name = normalize(found.group(1))
-        via = VIA.match(comment)
-        parents = via.group(1).split(",") if via else []
-        if name in pinned:
-            twice.append(name)
-        pinned[name] = (
-            found.group(2),
-            frozenset(normalize(p.strip()) for p in parents if p.strip()),
-        )
+        if req.name in pinned:
+            twice.append(req.name)
+        pinned[req.name] = (req.version, req.via)
     return pinned, sorted(set(twice))
 
 

@@ -29,16 +29,18 @@ jobs:
       # The version is NOT here: it lives in requirements-lint.txt alone, and
       # `rev:` in .pre-commit-config.yaml must name the same one. Check 1 holds
       # both, and fails if this file ever pins Ruff by itself again.
-      # `pyyaml` kommt dazu, seit Check 6 (die ausgelieferten Workflow-
-      # Templates) in diesem Job laeuft statt in tests.yml. Ungepinnt wie
-      # dort: Es wird zum Parsen benutzt, nicht zum Formatieren — ein
-      # Upstream-Release verschiebt hier kein Urteil.
       #
       # The same file pins mypy, the stubs check 8 needs and every package mypy
       # installs with it; check 8 holds what runs against those pins, as check
-      # 2 does for Ruff.
+      # 2 does for Ruff. PyYAML for check 6 comes from it too: pinned since the
+      # file is hash-locked, because a job that installs only verified files
+      # cannot take one package from the index as it comes.
+      #
+      # `--require-hashes`: every file pip installs here must match a SHA-256
+      # listed with its pin, or the install stops. Check 9 holds this line to
+      # the flag and every pin to its hashes; scripts/lint_hashes.py writes them.
       - name: Install pinned linters
-        run: pip install -r requirements-lint.txt pyyaml
+        run: pip install --require-hashes -r requirements-lint.txt
 
       # ONE COMMAND INSTEAD OF FIVE STEPS.
       #

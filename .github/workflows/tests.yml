@@ -59,11 +59,23 @@ jobs:
       # formatter change reformats untouched code, and a second pin free to move
       # would demonstrate that on this repo rather than prevent it.
       #
-      # The pins of that file bind fastmcp's dependencies too, typing-extensions
-      # among them. If this step stops on a conflict over it, pydantic asks for
-      # a newer one than requirements-lint.txt pins: bump it there.
+      # TWO CALLS, because that file is hash-locked: once one requirement of a
+      # pip call carries a hash, pip wants all of them hashed, and fastmcp and
+      # httpx are not pinned. The first call installs the file with
+      # `--require-hashes`, PyYAML included. The second installs fastmcp and
+      # httpx constrained to the same pins without their hashes, so it cannot
+      # replace a verified package; check 9 holds both lines.
+      #
+      # The pins bind fastmcp's dependencies that way, typing-extensions among
+      # them. When pydantic or anyio ask for a newer one than
+      # requirements-lint.txt pins, pip does not stop: it installs the newest
+      # releases of theirs that accept the pin. Bump it there and run
+      # `python scripts/lint_hashes.py update` to move them forward.
       - name: Install the optional test dependencies
-        run: python -m pip install --quiet -r requirements-lint.txt pyyaml fastmcp httpx
+        run: |
+          python -m pip install --quiet --require-hashes -r requirements-lint.txt
+          python scripts/lint_hashes.py constraints > "$RUNNER_TEMP/lint-constraints.txt"
+          python -m pip install --quiet -c "$RUNNER_TEMP/lint-constraints.txt" fastmcp httpx
 
       - name: Unit tests, with no dependency-driven skips tolerated
         env:

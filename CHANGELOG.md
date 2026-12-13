@@ -7,6 +7,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — the lint pins are hash-locked, and check 9 holds every install to it
+
+`requirements-lint.txt` named versions. It now names bytes as well. Every pin
+lists the SHA-256 of every file PyPI holds for that version: 9 pins, 333 hashes.
+pip installs nothing whose hash is not listed.
+
+* **Every file of a release is listed**, not only the wheels CI downloads. A
+  checkout on Windows or macOS installs from the same file, and pip refuses a
+  file whose hash is missing.
+* **`scripts/lint_hashes.py`** writes and reads the lock, stdlib only.
+  * `update` takes the hashes from PyPI's JSON API for the versions pinned.
+  * `check` compares them with PyPI without writing.
+  * `constraints` prints the pins without hashes.
+  * Its parser follows pip's rules for continued lines and comments. Check 8
+    reads the pins and their `# via` through it, so check 8, check 9 and pip
+    read the same pins.
+  * The format is pip-compile's: hashes continue the pin's line, and `# via`
+    follows them on a line of its own. A comment before the backslash would cut
+    the hashes off the pin, as pip reads it.
+* **PyYAML is pinned and hashed too.** Check 6 needs it in the gate job. A job
+  that installs only verified files cannot take one package from the index as
+  it comes.
+* **Two install calls in `tests.yml`.** Once one requirement of a pip call
+  carries a hash, pip wants all of them hashed. A hashed file given as
+  constraints (`-c`) switches that mode on as well, measured with pip 24.0 and
+  26.2.
+  * The first call installs the file with `--require-hashes`.
+  * The second installs fastmcp and httpx with `-c`, against
+    `lint_hashes.py constraints`. It cannot replace a verified package.
+  * `lint.yml` needs one call, `pip install --require-hashes -r
+    requirements-lint.txt`.
+* **Check 9** (`scripts/checks/hashlock.py`):
+  * Every pin is an exact `name==version` with at least one well-formed
+    SHA-256. No option besides `--hash`, no pin twice, no hash twice.
+  * Every workflow line that installs the file passes `--require-hashes` and
+    names no other package.
+  * In a workflow that installs the file, every other pip install is
+    constrained with `-c`.
+  * Whether the hashes match PyPI is left to pip, which checks that on every
+    install, and to `lint_hashes.py check`.
+* **Correction to the entry below.** When pydantic or anyio raise their floor
+  for typing-extensions past the pin, pip does not stop with a conflict. It
+  installs the newest releases of theirs that accept the pin. Measured with the
+  pin one release behind: pydantic 2.13.5 instead of 2.14.4, anyio 4.14.2
+  instead of 4.16.0. The comments in `requirements-lint.txt` and `tests.yml` now
+  say so.
+* **Tests:** `tests/test_lint_hashes.py` is new with 35 tests, and
+  `tests/test_checks_registry.py` gains 4 for check 9's wiring.
+  * Each of these turns check 9 red: an install without the flag, a second
+    install without `-c`, a pin without hashes, and a package on the install
+    line of the file.
+  * pip itself refuses a tampered hash and a pin without hashes, with and
+    without the flag.
+  * Six mutations of the guard each turn the tests red.
+
+Not covered: fastmcp, httpx and their tree, which the second call installs
+unverified as before. Locking them would pin what the tests run against, and
+that is a decision of its own.
+
 ### Changed — check 8 holds what mypy installs with it, too
 
 `requirements-lint.txt` pinned mypy and its stubs. What mypy pulls in was
@@ -43,10 +102,10 @@ free to move, and two of those packages decide what mypy sees.
 
 The cost: `tests.yml` installs this file together with the unpinned fastmcp,
 and pydantic and anyio already ask for typing-extensions 4.16.0 or newer, the
-pinned version. When pydantic raises that floor, the install step stops with a
-conflict until the pin is bumped. Not covered: hashes. `--require-hashes` would
-need a hash for every package on the install line, fastmcp's whole tree
-included.
+pinned version. When they raise that floor, pip installs their newest releases
+that still accept the pin, until the pin is bumped. (This entry first said the
+install would stop with a conflict; measured since, pip does not stop. See the
+entry above.) Not covered at the time: hashes, added in the entry above.
 
 ### Changed — check 8 runs mypy `--strict`
 
