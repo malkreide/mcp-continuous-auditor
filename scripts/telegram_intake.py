@@ -278,7 +278,8 @@ def create_issue(
         raise RuntimeError(f"could not create issue ({exc.code}): {detail}") from exc
     except (urllib.error.URLError, OSError, ValueError) as exc:
         raise RuntimeError(f"could not create issue: {exc}") from exc
-    return created.get("html_url", "")
+    url: str = created.get("html_url", "")
+    return url
 
 
 def handle_audit_request(args: str, sender_id: str) -> str:

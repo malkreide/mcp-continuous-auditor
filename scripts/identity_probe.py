@@ -130,7 +130,8 @@ def read_project(root: Path) -> dict[str, Any]:
     """
     text = (root / "pyproject.toml").read_text(encoding="utf-8")
     if tomllib is not None:
-        return tomllib.loads(text)["project"]
+        project: dict[str, Any] = tomllib.loads(text)["project"]
+        return project
     section = re.search(r"^\[project\]\s*$(.*?)(?=^\[)", text, re.MULTILINE | re.DOTALL)
     body = section.group(1) if section else text
     out: dict[str, Any] = {}

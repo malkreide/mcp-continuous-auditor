@@ -22,6 +22,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 LOOP = REPO / "scripts" / "improve-loop.sh"
@@ -141,7 +142,7 @@ class ImproveLoopTest(unittest.TestCase):
         )
         (self.writer_queue / f"{name}.patch").write_text(diff)
 
-    def run_loop(self, **env_overrides: str) -> subprocess.CompletedProcess:
+    def run_loop(self, **env_overrides: str) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ)
         env.update(
             {
@@ -161,8 +162,11 @@ class ImproveLoopTest(unittest.TestCase):
             ["bash", str(LOOP)], env=env, capture_output=True, text=True, timeout=120
         )
 
-    def summary(self) -> dict:
-        return json.loads((self.audit / "improve-summary.json").read_text())
+    def summary(self) -> dict[str, Any]:
+        out: dict[str, Any] = json.loads(
+            (self.audit / "improve-summary.json").read_text()
+        )
+        return out
 
     def checkout_git(self, *argv: str) -> str:
         return subprocess.run(

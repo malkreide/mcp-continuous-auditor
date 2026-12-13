@@ -160,6 +160,7 @@ the exit code, not in this report.
 from __future__ import annotations
 
 import contextlib
+import functools
 import http.client
 import json
 import os
@@ -170,6 +171,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from queue import Empty, Queue
@@ -380,7 +382,8 @@ def _boot_table(pyproject: dict[str, Any]) -> dict[str, Any]:
     for key in ("mcp_auditor", "mcp-auditor", "mcp_continuous_auditor"):
         section = tool.get(key)
         if isinstance(section, dict) and isinstance(section.get("boot"), dict):
-            return section["boot"]
+            boot: dict[str, Any] = section["boot"]
+            return boot
     return {}
 
 
@@ -752,7 +755,7 @@ def _tool_count(result: Any) -> int | None:
     return None
 
 
-def _terminate(proc: subprocess.Popen) -> None:
+def _terminate(proc: subprocess.Popen[Any]) -> None:
     """Kill the whole process group — a server that forked workers must not be
     left holding the port for the next transport's probe."""
     if proc.poll() is not None:
@@ -773,7 +776,7 @@ def _terminate(proc: subprocess.Popen) -> None:
             proc.wait(timeout=5)
 
 
-def _close_streams(proc: subprocess.Popen) -> None:
+def _close_streams(proc: subprocess.Popen[Any]) -> None:
     """Release the pipes once the child is gone. Called only after the last read —
     the gate probes several transports in a row and must not leak a descriptor per
     attempt."""
@@ -1024,13 +1027,13 @@ def free_port() -> int:
 class Launch:
     """The outcome of trying to get a network transport listening."""
 
-    proc: subprocess.Popen | None = None
+    proc: subprocess.Popen[str] | None = None
     logs: str = ""
     argv: list[str] = field(default_factory=list)
     attempt: int = 0  # 0 = the target's own invocation, >0 = a flag guess
     reason: str = ""  # "" once something is listening
     clean_exit: bool = False  # the TARGET'S OWN invocation exited rc 0 unlistening
-    drain: Any = None
+    drain: Callable[[], str] = field(default=lambda: "")
 
 
 def start_listening(
@@ -1076,7 +1079,7 @@ def start_listening(
         reason = wait_for_port(port, sub, proc)
         if not reason:
             out.proc, out.argv, out.attempt = proc, argv, i
-            out.drain = lambda q=q, cap=cap: _drain(q, cap)
+            out.drain = functools.partial(_drain, q, cap)
             return out
         rc = proc.poll()
         text = _tail(_drain(q, cap))
@@ -1094,7 +1097,7 @@ def start_listening(
 
 
 def wait_for_port(
-    port: int, deadline: float, proc: subprocess.Popen | None = None
+    port: int, deadline: float, proc: subprocess.Popen[Any] | None = None
 ) -> str:
     """Block until the port accepts, the process dies, or the deadline passes.
     Returns "" on success or a reason string."""

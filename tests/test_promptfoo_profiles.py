@@ -15,7 +15,9 @@ is absent (run e.g. `uv run --with pyyaml python -m unittest tests.test_promptfo
 from __future__ import annotations
 
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 PF = Path(__file__).resolve().parents[1] / "promptfoo"
 
@@ -27,13 +29,14 @@ except Exception:  # pragma: no cover - environment dependent
     _HAVE_YAML = False
 
 
-def _load(rel: str) -> dict:
+def _load(rel: str) -> dict[str, Any]:
     import yaml
 
-    return yaml.safe_load((PF / rel).read_text(encoding="utf-8"))
+    config: dict[str, Any] = yaml.safe_load((PF / rel).read_text(encoding="utf-8"))
+    return config
 
 
-def _assert_types(cfg: dict) -> set[str]:
+def _assert_types(cfg: dict[str, Any]) -> set[str]:
     types: set[str] = set()
     for t in cfg.get("tests", []) or []:
         for a in t.get("assert") or []:
@@ -42,7 +45,7 @@ def _assert_types(cfg: dict) -> set[str]:
     return types
 
 
-def _provider_ids(cfg: dict) -> list[str]:
+def _provider_ids(cfg: dict[str, Any]) -> list[str]:
     return [str(p.get("id", p)) for p in (cfg.get("providers") or [])]
 
 
@@ -83,7 +86,7 @@ class PromptfooProfilesTest(unittest.TestCase):
 EVAL_PROFILES = ("promptfooconfig.determ.yaml", "promptfooconfig.yaml")
 
 
-def _asserts(cfg: dict):
+def _asserts(cfg: dict[str, Any]) -> Iterator[tuple[str, Any]]:
     for t in cfg.get("tests", []) or []:
         for a in t.get("assert") or []:
             yield t.get("description", "?"), a

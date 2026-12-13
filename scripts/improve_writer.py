@@ -66,7 +66,8 @@ def _urllib_transport(
 ) -> dict[str, Any]:
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        reply: dict[str, Any] = json.loads(resp.read().decode("utf-8"))
+        return reply
 
 
 def call_api(

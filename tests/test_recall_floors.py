@@ -18,9 +18,10 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+from collections.abc import Callable
 from email.message import Message
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -97,8 +98,13 @@ class _LiveProbeRun(unittest.TestCase):
         self.tmp.cleanup()
 
     def _run(
-        self, payload, probe_extra: dict, *, fetch=None, probes=None
-    ) -> tuple[str, dict]:
+        self,
+        payload: Any,
+        probe_extra: dict[str, Any],
+        *,
+        fetch: Callable[..., Any] | None = None,
+        probes: list[dict[str, Any]] | None = None,
+    ) -> tuple[str, dict[str, Any]]:
         """Drive live_probe.main() with the fetch and fixture stubbed out."""
         manifest = self.dir / "manifest.json"
         if probes is None:
@@ -187,7 +193,7 @@ class LiveProbeVerdictTest(_LiveProbeRun):
     issue. The report said "probe failed"; the verdict said "nothing found".
     """
 
-    def _fails(self, probe):
+    def _fails(self, probe: dict[str, Any]) -> NoReturn:
         raise urllib.error.HTTPError(probe["url"], 409, "Conflict", Message(), None)
 
     def test_a_failed_fetch_writes_no_verdict(self) -> None:
@@ -203,7 +209,7 @@ class LiveProbeVerdictTest(_LiveProbeRun):
             {"name": "bad", "fixture": "f", "url": "https://example.invalid/bad"},
         ]
 
-        def fetch(probe):
+        def fetch(probe: dict[str, Any]) -> dict[str, Any]:
             if probe["name"] == "bad":
                 self._fails(probe)
             return {"entries": [1]}
@@ -219,7 +225,7 @@ class LiveProbeVerdictTest(_LiveProbeRun):
             {"name": "bad", "fixture": "f", "url": "https://example.invalid/bad"},
         ]
 
-        def fetch(probe):
+        def fetch(probe: dict[str, Any]) -> dict[str, Any]:
             if probe["name"] == "bad":
                 self._fails(probe)
             return {"entries": [1], "new_field": "x"}
@@ -279,7 +285,7 @@ class RecallCanaryTest(unittest.TestCase):
         self.assertEqual(len(ok), 1)
 
     def test_a_failing_call_does_not_stop_the_rest(self) -> None:
-        def caller(tool, args):
+        def caller(tool: str, args: dict[str, Any]) -> dict[str, Any]:
             if args["q"] == "a":
                 raise RuntimeError("upstream 503")
             return {"entries": [1, 2]}
@@ -359,19 +365,23 @@ class _Result:
         self.is_error = is_error
 
 
+# The server behind `_Client`: what a call to `tool` with `args` returns.
+Answer = Callable[[str, dict[str, Any]], _Result]
+
+
 class _Client:
     """Stands in for the in-memory client; `answer(tool, args)` is the server."""
 
-    def __init__(self, answer) -> None:
+    def __init__(self, answer: Answer) -> None:
         self.answer = answer
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> _Client:
         return self
 
-    async def __aexit__(self, *exc) -> bool:
+    async def __aexit__(self, *exc: object) -> bool:
         return False
 
-    async def call_tool(self, tool: str, args: dict):
+    async def call_tool(self, tool: str, args: dict[str, Any]) -> _Result:
         return self.answer(tool, args)
 
 
@@ -404,7 +414,7 @@ class RecallCanaryRoutingTest(unittest.TestCase):
         os.environ.update(self._env)
         self.tmp.cleanup()
 
-    def _run(self, answer) -> tuple[str, dict, str]:
+    def _run(self, answer: Answer) -> tuple[str, dict[str, Any], str]:
         manifest = self.dir / "manifest.json"
         manifest.write_text(json.dumps({"canaries": self.CANARIES}), encoding="utf-8")
         report_path = self.dir / "recall-canary-report.md"
@@ -437,7 +447,7 @@ class RecallCanaryRoutingTest(unittest.TestCase):
         self.assertEqual(state, di.UNKNOWN)
 
     def test_one_failed_canary_keeps_the_run_from_clearing(self) -> None:
-        def answer(tool, args):
+        def answer(tool: str, args: dict[str, Any]) -> _Result:
             if args["q"] == "b":
                 return _Result("upstream 503", is_error=True)
             return _entries(20)
@@ -454,7 +464,7 @@ class RecallCanaryRoutingTest(unittest.TestCase):
         self.assertEqual(state, di.UNKNOWN)
 
     def test_a_breach_is_a_finding_even_when_a_sibling_failed(self) -> None:
-        def answer(tool, args):
+        def answer(tool: str, args: dict[str, Any]) -> _Result:
             if args["q"] == "b":
                 return _Result("upstream 503", is_error=True)
             return _entries(1)

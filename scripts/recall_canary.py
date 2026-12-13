@@ -152,14 +152,14 @@ def in_memory_client(server: Any) -> Any:
     )
 
 
-async def _call(mcp: Any, tool: str, args: dict) -> Any:
+async def _call(mcp: Any, tool: str, args: dict[str, Any]) -> Any:
     async with in_memory_client(mcp) as client:
         result = await asyncio.wait_for(client.call_tool(tool, args), timeout=_TIMEOUT)
     return _tool_payload(result)
 
 
 def evaluate(
-    canaries: list[dict], caller: Any
+    canaries: list[dict[str, Any]], caller: Any
 ) -> tuple[list[str], list[str], list[str]]:
     """Run every canary. Returns (recall_rows, error_rows, ok_rows).
 
@@ -200,7 +200,7 @@ def evaluate(
 
 
 def build_report(
-    canaries: list[dict],
+    canaries: list[dict[str, Any]],
     recall_rows: list[str],
     error_rows: list[str],
     ok_rows: list[str],
@@ -262,7 +262,7 @@ def main() -> int:
     prov = probe_provenance.capture(Path.cwd(), decisive=False)
     mcp = _load_server()
 
-    def caller(tool: str, args: dict) -> Any:
+    def caller(tool: str, args: dict[str, Any]) -> Any:
         return asyncio.run(_call(mcp, tool, args))
 
     recall_rows, error_rows, ok_rows = evaluate(canaries, caller)

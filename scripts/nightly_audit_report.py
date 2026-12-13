@@ -115,7 +115,8 @@ def _load_promptfoo(path: Path) -> dict[str, Any] | None:
     if not path.exists():
         return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        return report
     except (json.JSONDecodeError, OSError):
         return None
 

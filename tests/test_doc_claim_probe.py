@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -37,7 +38,7 @@ class Case(unittest.TestCase):
     def doc(self, text: str, name: str = "README.md") -> None:
         (self.root / name).write_text(text, encoding="utf-8")
 
-    def probe(self, **kwargs) -> dc.Report:
+    def probe(self, **kwargs: Any) -> dc.Report:
         return dc.run(self.root, **kwargs)
 
     def codes(self, report: dc.Report) -> list[str]:

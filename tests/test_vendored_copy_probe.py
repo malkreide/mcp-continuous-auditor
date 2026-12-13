@@ -67,7 +67,7 @@ class TestTheIncident(unittest.TestCase):
         self.root = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
 
-    def _run(self, a: str, b: str):
+    def _run(self, a: str, b: str) -> vcp.Report:
         _repo(self.root, "swiss-environment-mcp", a)
         _repo(self.root, "fedlex-mcp", b)
         manifest = _manifest(

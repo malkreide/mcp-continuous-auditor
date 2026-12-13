@@ -23,6 +23,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 HANDLER = REPO / "deploy" / "microvm" / "channel" / "_receive-one.sh"
@@ -74,7 +75,7 @@ class BrokerPipelineTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def _run_payload(self, payload: bytes) -> dict:
+    def _run_payload(self, payload: bytes) -> dict[str, Any]:
         """Feed raw `payload` (header + tar bytes) to the real handler on stdin;
         return the Broker-produced nightly-summary.json as a dict."""
         env = {
@@ -93,17 +94,23 @@ class BrokerPipelineTest(unittest.TestCase):
         run_dirs = [p for p in self.dropbox.iterdir() if p.is_dir()]
         self.assertEqual(len(run_dirs), 1, "handler must create exactly one run dir")
         self.run_dir = run_dirs[0]
-        return json.loads((self.run_dir / "nightly-summary.json").read_text())
+        summary: dict[str, Any] = json.loads(
+            (self.run_dir / "nightly-summary.json").read_text()
+        )
+        return summary
 
     def _deliver(
         self, members: dict[str, bytes], header: bytes = b"AUDIT-RESULT rc=0\n"
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Run the real handler with `header + tar(members)` on stdin."""
         return self._run_payload(header + _tar_bytes(members))
 
     @staticmethod
     def _evidence(
-        gates: dict, target: str = "o/r", sha: str = "abc1234", tests_collected: int = 7
+        gates: dict[str, Any],
+        target: str = "o/r",
+        sha: str = "abc1234",
+        tests_collected: int = 7,
     ) -> bytes:
         # tests_collected travels in the evidence because the Broker never sees the
         # runner log: a green pytest gate whose suite size is unknown is not a pass.

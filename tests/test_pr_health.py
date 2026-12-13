@@ -18,9 +18,12 @@ import os
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
 from email.message import Message
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -30,7 +33,7 @@ _TMPDIR = tempfile.mkdtemp(prefix="pr-health-tests-")
 _SEQ = itertools.count()
 
 
-def _pr(**over: object) -> dict:
+def _pr(**over: object) -> dict[str, Any]:
     base = {"number": 1, "title": "t", "mergeable_state": "clean", "draft": False}
     base.update(over)
     return base
@@ -298,23 +301,25 @@ class RetryTest(unittest.TestCase):
         seq = iter(outcomes)
 
         @contextlib.contextmanager
-        def fake(req: object, timeout: float | None = None):  # noqa: ANN202
+        def fake(req: object, timeout: float | None = None) -> Iterator[io.BytesIO]:
             calls.append(timeout)
             nxt = next(seq)
             if isinstance(nxt, Exception):
                 raise nxt
             yield io.BytesIO(json.dumps(nxt).encode("utf-8"))
 
-        orig = ph.urllib.request.urlopen
-        ph.urllib.request.urlopen = fake  # type: ignore[assignment]
-        self.addCleanup(lambda: setattr(ph.urllib.request, "urlopen", orig))
+        orig = urllib.request.urlopen
+        urllib.request.urlopen = fake  # type: ignore[assignment]
+        self.addCleanup(lambda: setattr(urllib.request, "urlopen", orig))
         return calls
 
-    def _http_error(self, code: int, headers: dict[str, str] | None = None):  # noqa: ANN202
+    def _http_error(
+        self, code: int, headers: dict[str, str] | None = None
+    ) -> urllib.error.HTTPError:
         hdrs = Message()  # what urllib attaches, case-insensitive like the real one
         for name, value in (headers or {}).items():
             hdrs[name] = value
-        return ph.urllib.error.HTTPError(
+        return urllib.error.HTTPError(
             "https://api.github.com/x", code, "err", hdrs, None
         )
 
@@ -346,7 +351,7 @@ class RetryTest(unittest.TestCase):
     def test_a_404_is_not_retried(self) -> None:
         """A 404 answered three times is still a 404 — only slower."""
         self._urlopen(self._http_error(404))
-        with self.assertRaises(ph.urllib.error.HTTPError) as caught:
+        with self.assertRaises(urllib.error.HTTPError) as caught:
             ph._get("https://api.github.com/x", "tok")
         self.assertEqual(caught.exception.code, 404)
         self.assertEqual(self.slept, [])
@@ -368,7 +373,7 @@ class RetryTest(unittest.TestCase):
     def test_a_503_that_never_ends_is_raised_not_swallowed(self) -> None:
         """The longer window must not turn "GitHub is down" into "nothing found"."""
         self._urlopen(*[self._http_error(503) for _ in range(ph._ATTEMPTS)])
-        with self.assertRaises(ph.urllib.error.HTTPError) as caught:
+        with self.assertRaises(urllib.error.HTTPError) as caught:
             ph._get("https://api.github.com/x", "tok")
         self.assertEqual(caught.exception.code, 503)
         self.assertEqual(len(self.slept), ph._ATTEMPTS - 1)
@@ -458,7 +463,7 @@ class ExitCodeTest(unittest.TestCase):
     """The three outcomes must stay apart: nothing found / found / did not look."""
 
     def _run(
-        self, routes: dict[str, object] | None, repos: list[dict], *extra: str
+        self, routes: dict[str, object] | None, repos: list[dict[str, Any]], *extra: str
     ) -> tuple[int, str]:
         orig = ph._get
         if routes is None:
@@ -484,7 +489,7 @@ class ExitCodeTest(unittest.TestCase):
             rc = int(e.code or 0)
         return rc, buf.getvalue()
 
-    _REPO: ClassVar[list[dict]] = [
+    _REPO: ClassVar[list[dict[str, Any]]] = [
         {"id": "a", "repository": "https://github.com/o/a", "archived": False}
     ]
     _CLEAN: ClassVar[dict[str, object]] = {

@@ -37,8 +37,10 @@ import sys
 import tempfile
 import unittest
 import urllib.request
+from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, Literal
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -49,8 +51,13 @@ DIST = "zurich-opendata-mcp"
 
 
 def probe_metadata(
-    target, max_age_days=7.0, offline=False, timeout=1.0, now=None, index_url=None
-):
+    target: Path,
+    max_age_days: float = 7.0,
+    offline: bool = False,
+    timeout: float = 1.0,
+    now: datetime | None = None,
+    index_url: str | None = None,
+) -> rg.Report:
     """The merged probe at its metadata depth, in the shape these tests use.
 
     They predate the merge, when this was `release_gap.probe(target, ...)` with
@@ -73,7 +80,7 @@ def probe_metadata(
     )
 
 
-def as_dict(report):
+def as_dict(report: rg.Report) -> dict[str, Any]:
     return report.as_dict()
 
 
@@ -84,11 +91,16 @@ version = "{version}"
 """
 
 
-def payload(name: str) -> dict:
-    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+def payload(name: str) -> dict[str, Any]:
+    served: dict[str, Any] = json.loads(
+        (FIXTURES / f"{name}.json").read_text(encoding="utf-8")
+    )
+    return served
 
 
-def simple_payload(versions, yanked=(), dist="demo-mcp"):
+def simple_payload(
+    versions: Sequence[str], yanked: Collection[str] = (), dist: str = "demo-mcp"
+) -> dict[str, Any]:
     """A minimal PEP 691/700 Simple-API response, in the shape PyPI serves."""
     stem = dist.replace("-", "_")
     return {
@@ -103,7 +115,12 @@ def simple_payload(versions, yanked=(), dist="demo-mcp"):
     }
 
 
-def json_payload(versions, latest=None, yanked=(), dist="demo-mcp"):
+def json_payload(
+    versions: Sequence[str],
+    latest: str | None = None,
+    yanked: Collection[str] = (),
+    dist: str = "demo-mcp",
+) -> dict[str, Any]:
     """A minimal JSON-API response. `latest` defaults to the last version given."""
     stem = dist.replace("-", "_")
     return {
@@ -130,13 +147,19 @@ class stub_index:
     under test unexercised and assert only that the stub matches the assumption.
     """
 
-    def __init__(self, simple: dict | None = None, json_api: dict | None = None):
+    def __init__(
+        self,
+        simple: dict[str, Any] | None = None,
+        json_api: dict[str, Any] | None = None,
+    ) -> None:
         self._simple, self._json = simple, json_api
         # Which APIs were actually reached. An API that must not be consulted
         # cannot be tested for by its answer — only by its absence from here.
         self.seen: list[str] = []
 
-    def _get(self, url: str, timeout: float, accept: str | None = None):
+    def _get(
+        self, url: str, timeout: float, accept: str | None = None
+    ) -> tuple[Any, str, str]:
         which = "json" if "/pypi/" in url and url.endswith("/json") else "simple"
         self.seen.append(which)
         served = self._simple if which == "simple" else self._json
@@ -144,12 +167,12 @@ class stub_index:
             return None, "unreachable", "index unreachable: simulated"
         return served, "ok", ""
 
-    def __enter__(self):
+    def __enter__(self) -> stub_index:
         self._orig = rg._get
         rg._get = self._get
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> Literal[False]:
         rg._get = self._orig
         return False
 
@@ -291,7 +314,7 @@ class OfflineTest(unittest.TestCase):
 class PublishGapTest(unittest.TestCase):
     """A tag PyPI does not have — the maintainer already thinks it shipped."""
 
-    def _probe_with_pypi(self, repo: Path, pypi_version: str):
+    def _probe_with_pypi(self, repo: Path, pypi_version: str) -> rg.Report:
         versions = sorted(
             {"0.1.0", pypi_version}, key=lambda v: rg.release_key(v) or ()
         )
@@ -316,7 +339,7 @@ class PublishGapTest(unittest.TestCase):
 
 
 class UnreleasedCommitsTest(unittest.TestCase):
-    def _probe(self, repo: Path, max_age_days: float = 7.0):
+    def _probe(self, repo: Path, max_age_days: float = 7.0) -> rg.Report:
         with stub_index(simple_payload(["0.1.0"]), json_payload(["0.1.0"])):
             return probe_metadata(
                 repo, max_age_days=max_age_days, offline=False, timeout=1
@@ -366,7 +389,7 @@ class CommitKindBeatsAgeTest(unittest.TestCase):
     every one of those days is a day users run the behaviour the fix removed.
     """
 
-    def _probe(self, repo: Path, **over):
+    def _probe(self, repo: Path, **over: Any) -> rg.Report:
         with stub_index(simple_payload(["0.1.0"]), json_payload(["0.1.0"])):
             return probe_metadata(
                 repo, max_age_days=7.0, offline=False, timeout=1, **over
@@ -504,7 +527,7 @@ class ConvergedIndexTest(unittest.TestCase):
     something if the agreeing case is quiet. This is that control.
     """
 
-    def _probe(self, repo_version="0.7.0", tag="v0.7.0"):
+    def _probe(self, repo_version: str = "0.7.0", tag: str = "v0.7.0") -> rg.Report:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version=repo_version)
             if tag:
@@ -571,7 +594,7 @@ class YankLagRegressionTest(unittest.TestCase):
     withdrawal was invisible either way.
     """
 
-    def _probe(self):
+    def _probe(self) -> rg.Report:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.7.0")
             run(repo, "git", "tag", "v0.7.0")
@@ -592,6 +615,8 @@ class YankLagRegressionTest(unittest.TestCase):
     def test_the_simple_api_is_the_one_believed(self) -> None:
         """Six versions the JSON API calls healthy, reported as yanked."""
         report = self._probe()
+        if report.json_view is None:
+            self.fail("the JSON API's view was not recorded")
         self.assertEqual(report.json_view.yanked, {})
         for version in ("0.2.0", "0.5.1"):
             self.assertIn(version, report.yanked)
@@ -619,7 +644,7 @@ class PublishLagRegressionTest(unittest.TestCase):
     that had just succeeded, called a failure.
     """
 
-    def _probe(self, tag="v0.7.0", version="0.7.0"):
+    def _probe(self, tag: str = "v0.7.0", version: str = "0.7.0") -> rg.Report:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version=version)
             run(repo, "git", "tag", tag)
@@ -660,7 +685,9 @@ class PublishLagRegressionTest(unittest.TestCase):
 class IndexPrecedenceTest(unittest.TestCase):
     """Simple first, JSON only as a fallback, and the report says which."""
 
-    def _probe(self, simple, json_api):
+    def _probe(
+        self, simple: dict[str, Any] | None, json_api: dict[str, Any] | None
+    ) -> rg.Report:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.7.0")
             run(repo, "git", "tag", "v0.7.0")
@@ -739,19 +766,21 @@ class SimpleHtmlTest(unittest.TestCase):
     every private index — which is what honouring `--index-url` requires.
     """
 
-    def _view(self, body: str, content_type: str = "text/html; charset=utf-8"):
+    def _view(
+        self, body: str, content_type: str = "text/html; charset=utf-8"
+    ) -> rg.IndexView:
         orig = urllib.request.urlopen
 
         class FakeResponse:
             headers = {"Content-Type": content_type}  # noqa: RUF012 - throwaway stub, not shared state
 
-            def read(self):
+            def read(self) -> bytes:
                 return body.encode("utf-8")
 
-            def __enter__(self):
+            def __enter__(self) -> FakeResponse:
                 return self
 
-            def __exit__(self, *exc):
+            def __exit__(self, *exc: object) -> Literal[False]:
                 return False
 
         urllib.request.urlopen = lambda *a, **k: FakeResponse()
@@ -811,7 +840,13 @@ class CustomIndexTest(unittest.TestCase):
     # spells "unreachable" — so the default cannot also be None.
     DEFAULT = object()
 
-    def _probe(self, index_url, simple=DEFAULT, json_api=None, tag="v0.7.0"):
+    def _probe(
+        self,
+        index_url: str,
+        simple: Any = DEFAULT,
+        json_api: dict[str, Any] | None = None,
+        tag: str = "v0.7.0",
+    ) -> tuple[rg.Report, stub_index]:
         with tempfile.TemporaryDirectory() as d:
             repo = make_repo(Path(d), version="0.7.0")
             if tag:
@@ -828,6 +863,8 @@ class CustomIndexTest(unittest.TestCase):
             self.PRIVATE, json_api=payload("zurich_json_converged")
         )
         self.assertEqual(stub.seen, ["simple"], "the JSON API must not be consulted")
+        if report.json_view is None:
+            self.fail("the JSON API's view was not recorded")
         self.assertEqual(report.json_view.status, rg.NOT_APPLICABLE)
 
     def test_the_missing_cross_check_is_stated_not_silently_skipped(self) -> None:
@@ -1115,7 +1152,9 @@ class StaleArtifactTest(unittest.TestCase):
             )
             self.assertFalse(rg.compare_trees(artifact, repo).diverged)
 
-    def _report(self, tree: rg.TreeDiff, installed="0.3.3", repo_v="0.3.3"):
+    def _report(
+        self, tree: rg.TreeDiff, installed: str = "0.3.3", repo_v: str = "0.3.3"
+    ) -> rg.Report:
         report = rg.Report(dist="demo-mcp")
         report.versions = rg.Versions(installed=installed, repo=repo_v, tag="")
         report.entrypoint = "demo-mcp"
@@ -1184,7 +1223,9 @@ class PinnedVersionTest(unittest.TestCase):
     release before it.
     """
 
-    def _probe(self, repo: Path, installer, pin: str):
+    def _probe(
+        self, repo: Path, installer: Callable[..., rg.Installed], pin: str
+    ) -> rg.Report:
         with stub_index(
             simple_payload(["0.1.0", "0.2.0"]),
             json_payload(["0.1.0", "0.2.0"], "0.2.0"),
@@ -1200,7 +1241,13 @@ class PinnedVersionTest(unittest.TestCase):
     def test_the_pin_reaches_the_installer(self) -> None:
         seen = {}
 
-        def installer(dist, workdir, index_url, timeout, pin_version=""):
+        def installer(
+            dist: str,
+            workdir: Path,
+            index_url: str,
+            timeout: float,
+            pin_version: str = "",
+        ) -> rg.Installed:
             seen["pin"] = pin_version
             return rg.Installed(
                 True, version="0.2.0", entrypoint="/bin/demo", site="", tops=[]
@@ -1215,7 +1262,13 @@ class PinnedVersionTest(unittest.TestCase):
     def test_a_venv_holding_another_version_makes_no_claim_at_all(self) -> None:
         """127, not 0 and not 2: the artifact under test is not the one named."""
 
-        def installer(dist, workdir, index_url, timeout, pin_version=""):
+        def installer(
+            dist: str,
+            workdir: Path,
+            index_url: str,
+            timeout: float,
+            pin_version: str = "",
+        ) -> rg.Installed:
             return rg.Installed(
                 True, version="0.1.0", entrypoint="/bin/demo", site="", tops=[]
             )
@@ -1232,7 +1285,13 @@ class PinnedVersionTest(unittest.TestCase):
         `pip install` resolve to today."""
         seen = {}
 
-        def installer(dist, workdir, index_url, timeout, pin_version=""):
+        def installer(
+            dist: str,
+            workdir: Path,
+            index_url: str,
+            timeout: float,
+            pin_version: str = "",
+        ) -> rg.Installed:
             seen["pin"] = pin_version
             return rg.Installed(True, version="0.2.0", entrypoint="", site="", tops=[])
 

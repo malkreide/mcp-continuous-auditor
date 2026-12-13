@@ -26,7 +26,7 @@ import textwrap
 import time
 import unittest
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -491,7 +491,7 @@ class ExitContractTest(unittest.TestCase):
         os.environ.update(self._saved)
         self.tmp.cleanup()
 
-    def _run(self, **env: str) -> tuple[int, dict]:
+    def _run(self, **env: str) -> tuple[int, dict[str, Any]]:
         report = self.root / "boot.json"
         os.environ.update(
             {

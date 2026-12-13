@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 BASH = shutil.which("bash")
@@ -38,7 +39,9 @@ class OpenClawInstallTest(unittest.TestCase):
         cli.chmod(0o755)
         self.calls = self.path / "calls.jsonl"
 
-    def run_installer(self, **extra):
+    def run_installer(
+        self, **extra: str
+    ) -> tuple[subprocess.CompletedProcess[str], list[Any]]:
         assert BASH is not None  # the class skips without bash
         env = {
             **os.environ,
@@ -62,7 +65,7 @@ class OpenClawInstallTest(unittest.TestCase):
         )
         return result, calls
 
-    def assert_no_mutation(self, calls):
+    def assert_no_mutation(self, calls: list[Any]) -> None:
         self.assertFalse(
             [
                 a

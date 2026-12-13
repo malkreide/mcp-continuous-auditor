@@ -258,7 +258,7 @@ class TheSummaryStep(unittest.TestCase):
         return textwrap.dedent(match.group(1))
 
     @staticmethod
-    def report(*, latest, exists) -> str:
+    def report(*, latest: str | None, exists: bool | None) -> str:
         """A real report out of `main()`, not one written by hand here.
 
         Hand-written it would carry this test's assumption about the schema,

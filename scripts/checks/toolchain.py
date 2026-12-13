@@ -30,17 +30,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # Relativ zum Elternpaket `scripts`, nicht nackt: Beim Lauf als
 # `python -m scripts.checks` liegt das Wurzelverzeichnis auf sys.path, nicht
 # `scripts/`. Ein nackter Import fand die Module nicht — gemessen beim ersten
-# Lauf, drei Pruefungen stuerzten ab.
-def _pin_module():
-    from .. import check_ruff_pin
-
-    return check_ruff_pin
-
-
-def _version_module():
-    from .. import check_ruff_version
-
-    return check_ruff_version
+# Lauf, drei Pruefungen stuerzten ab. Importiert wird in der Pruefung selbst,
+# nicht ueber eine Hilfsfunktion, die das Modul zurueckgibt: So sieht mypy die
+# Signaturen des Moduls statt eines untypisierten `ModuleType`.
 
 
 @register(1, "the ruff pin has one source, and the hook and workflows follow it")
@@ -57,7 +49,8 @@ def ruff_pin_sync(root: Path) -> str:
     What this does NOT do is the reason check 2 sits next to it: whether the
     Ruff that then runs the gates carries that version, it never says.
     """
-    crp = _pin_module()
+    from .. import check_ruff_pin as crp
+
     texts = {}
     for rel in (crp.REQUIREMENTS, crp.PRECOMMIT_CONFIG, *crp.PINNED_WORKFLOWS):
         path = root / rel
@@ -90,7 +83,9 @@ def ruff_version_matches_pin(root: Path) -> str:
     (check 18 there) and repeatedly in development environments where a 0.15.8
     masked the installed 0.16.1.
     """
-    crp, crv = _pin_module(), _version_module()
+    from .. import check_ruff_pin as crp
+    from .. import check_ruff_version as crv
+
     source = root / crp.REQUIREMENTS
     if not source.is_file():
         raise CheckFailed(f"not readable: {crp.REQUIREMENTS.as_posix()}")

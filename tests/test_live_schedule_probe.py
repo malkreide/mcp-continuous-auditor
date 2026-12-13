@@ -383,7 +383,7 @@ class ScriptInvocationVerdictTest(unittest.TestCase):
         "def test_real():\n    assert True\n"
     )
 
-    def _probe(self, source: str, workflow: str | None = None):
+    def _probe(self, source: str, workflow: str | None = None) -> lsp.Report:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(
                 Path(tmp),

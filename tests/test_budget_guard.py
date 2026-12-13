@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -67,8 +68,9 @@ class BudgetGuardTest(unittest.TestCase):
             argv.append("--strict")
         return bg.main(argv)
 
-    def load(self) -> dict:
-        return json.loads(self.state.read_text())
+    def load(self) -> dict[str, Any]:
+        state: dict[str, Any] = json.loads(self.state.read_text())
+        return state
 
     # -- tests ------------------------------------------------------------
     def test_fresh_state_runs(self) -> None:

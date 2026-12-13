@@ -135,7 +135,7 @@ class Group:
     sites: list[Site]
 
 
-def _require(raw: dict, key: str, where: str) -> Any:
+def _require(raw: dict[str, Any], key: str, where: str) -> Any:
     if key not in raw:
         raise ManifestError(f"{where}: missing `{key}`")
     return raw[key]
@@ -265,7 +265,7 @@ class Finding:
     group: str
     detail: str
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
         return {
             "code": self.code,
             "severity": self.severity,
@@ -280,7 +280,7 @@ class Unverified:
     subject: str
     detail: str
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
         return {"code": self.code, "subject": self.subject, "detail": self.detail}
 
 
@@ -290,7 +290,7 @@ class Report:
     groups_compared: list[str] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     unverified: list[Unverified] = field(default_factory=list)
-    sites: list[dict] = field(default_factory=list)
+    sites: list[dict[str, Any]] = field(default_factory=list)
     provenance: probe_provenance.Provenance | None = None
 
     def exit_code(self) -> int:
@@ -305,7 +305,7 @@ class Report:
             return EXIT_NOT_MEASURED
         return EXIT_GREEN
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
         return {
             "probe": "vendored_copy",
             "manifest": self.manifest,

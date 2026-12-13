@@ -18,7 +18,10 @@ import tempfile
 import unittest
 import unittest.mock
 import urllib.error
+import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -26,7 +29,7 @@ import telegram_notify as tn  # noqa: E402
 
 
 class _FakeResponse:
-    def __init__(self, body: dict) -> None:
+    def __init__(self, body: dict[str, Any]) -> None:
         self._body = json.dumps(body).encode("utf-8")
 
     def read(self) -> bytes:
@@ -40,7 +43,7 @@ class _FakeResponse:
 
 
 @contextlib.contextmanager
-def _env(**values: str):
+def _env(**values: str) -> Iterator[None]:
     """Set exactly the given TELEGRAM_* env vars for the block; restore after."""
     keys = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_ANNOUNCE_TO", "TELEGRAM_ALLOW_FROM"]
     import os
@@ -104,13 +107,15 @@ class FormatTest(unittest.TestCase):
 
 class SendTest(unittest.TestCase):
     def test_success(self) -> None:
-        calls: list = []
+        calls: list[Any] = []
 
-        def fake_urlopen(request, timeout=0):  # noqa: ANN001
+        def fake_urlopen(
+            request: urllib.request.Request, timeout: float = 0
+        ) -> _FakeResponse:
             calls.append(request)
             return _FakeResponse({"ok": True})
 
-        with unittest.mock.patch.object(tn.urllib.request, "urlopen", fake_urlopen):
+        with unittest.mock.patch.object(urllib.request, "urlopen", fake_urlopen):
             self.assertTrue(tn.send_message("tok", "42", "hi"))
         self.assertEqual(len(calls), 1)
         self.assertIn("/bottok/sendMessage", calls[0].full_url)
@@ -119,12 +124,12 @@ class SendTest(unittest.TestCase):
         self.assertFalse(tn.send_message("tok", "42", "   "))
 
     def test_http_error_is_false_not_raised(self) -> None:
-        def boom(request, timeout=0):  # noqa: ANN001
+        def boom(request: urllib.request.Request, timeout: float = 0) -> _FakeResponse:
             raise urllib.error.URLError("bottok is in this url")
 
         buf = io.StringIO()
         with (
-            unittest.mock.patch.object(tn.urllib.request, "urlopen", boom),
+            unittest.mock.patch.object(urllib.request, "urlopen", boom),
             contextlib.redirect_stderr(buf),
         ):
             self.assertFalse(tn.send_message("tok", "42", "hi"))
@@ -132,11 +137,13 @@ class SendTest(unittest.TestCase):
         self.assertNotIn("bottok", buf.getvalue())
 
     def test_api_not_ok_is_false(self) -> None:
-        def not_ok(request, timeout=0):  # noqa: ANN001
+        def not_ok(
+            request: urllib.request.Request, timeout: float = 0
+        ) -> _FakeResponse:
             return _FakeResponse({"ok": False, "description": "bad"})
 
         with (
-            unittest.mock.patch.object(tn.urllib.request, "urlopen", not_ok),
+            unittest.mock.patch.object(urllib.request, "urlopen", not_ok),
             contextlib.redirect_stderr(io.StringIO()),
         ):
             self.assertFalse(tn.send_message("tok", "42", "hi"))
@@ -161,19 +168,22 @@ class MainTest(unittest.TestCase):
             self.assertEqual(self._run([]), 0)
 
     def test_send_failure_still_exits_zero(self) -> None:
-        def boom(request, timeout=0):  # noqa: ANN001
+        def boom(request: urllib.request.Request, timeout: float = 0) -> _FakeResponse:
             raise OSError("network down")
 
         with (
             _env(TELEGRAM_BOT_TOKEN="t", TELEGRAM_ANNOUNCE_TO="1"),
-            unittest.mock.patch.object(tn.urllib.request, "urlopen", boom),
+            unittest.mock.patch.object(urllib.request, "urlopen", boom),
         ):
             self.assertEqual(self._run(["--title", "x"]), 0)
 
     def test_report_file_becomes_body(self) -> None:
-        sent: list = []
+        sent: list[Any] = []
 
-        def fake_urlopen(request, timeout=0):  # noqa: ANN001
+        def fake_urlopen(
+            request: urllib.request.Request, timeout: float = 0
+        ) -> _FakeResponse:
+            assert isinstance(request.data, bytes), request.data  # a POST body
             sent.append(request.data.decode("utf-8"))
             return _FakeResponse({"ok": True})
 
@@ -182,7 +192,7 @@ class MainTest(unittest.TestCase):
             report.write_text("AUDIT green\n", encoding="utf-8")
             with (
                 _env(TELEGRAM_BOT_TOKEN="t", TELEGRAM_ANNOUNCE_TO="1"),
-                unittest.mock.patch.object(tn.urllib.request, "urlopen", fake_urlopen),
+                unittest.mock.patch.object(urllib.request, "urlopen", fake_urlopen),
             ):
                 self.assertEqual(self._run(["--report", str(report)]), 0)
         self.assertEqual(len(sent), 1)

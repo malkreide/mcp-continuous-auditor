@@ -48,14 +48,18 @@ mcp = FastMCP("smoke")
 UPSTREAM = "https://smoke.invalid/api/records"
 HTTP_TIMEOUT = 5.0
 
+# mypy.ini skips FastMCP (`follow_imports = skip`), so to mypy its decorators
+# are untyped. The three ignores below are that, and nothing else: were FastMCP
+# ever followed, `warn_unused_ignores` would name each one as stale.
 
-@mcp.tool
+
+@mcp.tool  # type: ignore[untyped-decorator]
 async def health() -> dict[str, str]:
     """Liveness probe — no network, always the same shape."""
     return {"status": "ok"}
 
 
-@mcp.tool
+@mcp.tool  # type: ignore[untyped-decorator]
 async def record_count() -> dict[str, int]:
     """Count records from the (mocked) upstream — drives the fixture-replay path."""
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
@@ -65,7 +69,7 @@ async def record_count() -> dict[str, int]:
     return {"count": len(payload.get("result", []))}
 
 
-@mcp.resource("smoke://info")
+@mcp.resource("smoke://info")  # type: ignore[untyped-decorator]
 def info() -> str:
     """A static JSON resource body for the read_resource path."""
     return '{"name": "smoke", "kind": "fixture"}'

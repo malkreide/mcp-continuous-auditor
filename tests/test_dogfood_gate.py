@@ -74,11 +74,11 @@ TABLE = {
 }
 
 
-def _steps():
+def _steps() -> list[str]:
     return dg.workflow_steps(TEMPLATE, "ci.yml.template")
 
 
-def _own():
+def _own() -> set[str]:
     return set(dg.workflow_steps(OWN, "lint.yml"))
 
 

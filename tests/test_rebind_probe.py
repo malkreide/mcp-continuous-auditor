@@ -38,6 +38,7 @@ import textwrap
 import time
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -452,7 +453,7 @@ class ExitContractTest(unittest.TestCase):
         os.environ.update(self._saved)
         self.tmp.cleanup()
 
-    def _run(self, **env: str) -> tuple[int, dict]:
+    def _run(self, **env: str) -> tuple[int, dict[str, Any]]:
         report = self.root / "rebind.json"
         for name in rp.ALLOWLIST_ENV + rp.ORIGIN_ENV + rp.AUTH_ENV:
             os.environ.pop(name, None)

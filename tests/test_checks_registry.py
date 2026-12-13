@@ -152,7 +152,7 @@ class RegistryTest(unittest.TestCase):
         )
 
     def test_a_crashing_check_is_a_defect_not_a_finding(self) -> None:
-        def explodes(root):
+        def explodes(root: pathlib.Path) -> str:
             raise TypeError("broken")
 
         result = run(Check(number=99, label="broken", run=explodes), REPO_ROOT)
@@ -162,7 +162,7 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("TypeError", result.output)
 
     def test_a_finding_is_not_mistaken_for_a_crash(self) -> None:
-        def reports(root):
+        def reports(root: pathlib.Path) -> str:
             raise CheckFailed("the repository has a problem")
 
         result = run(Check(number=98, label="finding", run=reports), REPO_ROOT)
@@ -173,7 +173,7 @@ class RegistryTest(unittest.TestCase):
     def test_one_run_names_every_finding(self) -> None:
         """Der Ertrag gegenueber sieben Workflow-Schritten in zwei Jobs."""
 
-        def red(root):
+        def red(root: pathlib.Path) -> str:
             raise CheckFailed("finding")
 
         checks = [Check(number=n, label=f"c{n}", run=red) for n in (91, 92, 93)]

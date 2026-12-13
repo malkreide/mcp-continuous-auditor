@@ -285,7 +285,8 @@ def open_pulls(repo: str, token: str) -> list[dict[str, Any]]:
 
 def pull_detail(repo: str, number: int, token: str) -> dict[str, Any]:
     """The list endpoint omits ``mergeable_state``; only the single-PR one has it."""
-    return _get(f"{_API}/repos/{repo}/pulls/{number}", token)
+    detail: dict[str, Any] = _get(f"{_API}/repos/{repo}/pulls/{number}", token)
+    return detail
 
 
 def workflow_run_count(repo: str, sha: str, token: str) -> int:

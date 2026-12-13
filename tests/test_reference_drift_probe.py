@@ -17,11 +17,13 @@ Stdlib-only, no network, no git.
 
 from __future__ import annotations
 
+import ast
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -170,7 +172,7 @@ class Bed:
         for name, source in zip(names, sources, strict=True):
             self.server(name, source)
 
-    def run(self, **kwargs):
+    def run(self, **kwargs: Any) -> rdp.Report:
         kwargs.setdefault("roots", [self.root])
         return rdp.run(self.skill, **kwargs)
 
@@ -181,10 +183,10 @@ class BedCase(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.bed = Bed(Path(self._tmp.name))
 
-    def codes(self, report) -> list[str]:
+    def codes(self, report: rdp.Report) -> list[str]:
         return [f.code for f in report.findings]
 
-    def details(self, report) -> str:
+    def details(self, report: rdp.Report) -> str:
         return " | ".join(f.detail for f in report.findings)
 
 
@@ -686,7 +688,7 @@ class UnitTest(unittest.TestCase):
     def test_dotted_symbol_lookup(self) -> None:
         source = "class Upstream:\n    def fetch(self):\n        return 1\n"
         unit = self.unit(source, "Upstream.fetch")
-        self.assertIsInstance(unit.node, rdp.ast.FunctionDef)
+        self.assertIsInstance(unit.node, ast.FunctionDef)
 
     def test_tail_match_is_symmetric(self) -> None:
         self.assertTrue(rdp._tail_match("random.uniform", "uniform"))
@@ -1036,7 +1038,7 @@ class AlsoFilesTest(unittest.TestCase):
         "import random\n\n\ndef compute_delay(attempt):\n    return random.random()\n"
     )
 
-    def load(self, also: list[str]):
+    def load(self, also: list[str]) -> tuple[rdp.Unit | None, str]:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "loop.py").write_text(self.LOOP, encoding="utf-8")

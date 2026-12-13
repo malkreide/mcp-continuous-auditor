@@ -179,6 +179,7 @@ import contextlib
 
 import coverage  # noqa: E402
 import probe_provenance  # noqa: E402
+import shipped_probe as sp
 import yank_probe as yp
 
 DEFAULT_INDEX = "https://pypi.org/simple"
@@ -559,7 +560,8 @@ def _run(py: Path, code: str, *args: str, timeout: int = 300) -> dict[str, Any]:
     # The target may log to stdout on import; the payload is the last JSON line.
     for line in reversed(proc.stdout.strip().splitlines()):
         try:
-            return json.loads(line)
+            payload: dict[str, Any] = json.loads(line)
+            return payload
         except json.JSONDecodeError:
             continue
     return {"error": (proc.stderr or "no parseable output").strip()[-300:]}
@@ -894,7 +896,7 @@ def dependency_caps(
             {
                 v
                 for v in published
-                if not yp.sp.is_prerelease(v)
+                if not sp.is_prerelease(v)
                 and (yp._release(v) or (0,))[0] > floor_key[0]
             },
             key=lambda v: yp._release(v) or (),

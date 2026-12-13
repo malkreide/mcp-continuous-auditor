@@ -24,7 +24,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -74,7 +76,7 @@ def make_target(tmp: Path, *, source: str, manifest: str = MANIFEST) -> Path:
     return root
 
 
-def fetch(body: bytes):
+def fetch(body: bytes) -> Callable[[str, int], bytes]:
     return lambda url, limit: body[:limit]
 
 
@@ -98,7 +100,9 @@ class NormaliseTest(unittest.TestCase):
 class ExtractionTest(unittest.TestCase):
     """What is read out of the declared symbol, and in which form."""
 
-    def _keys(self, source: str, symbol: str = "search_schulgemeinde", **kw):
+    def _keys(
+        self, source: str, symbol: str = "search_schulgemeinde", **kw: Any
+    ) -> tuple[list[sfp.KeyRead], str | None]:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=source)
             site = sfp.Site(file="src/pkg/datasets.py", symbol=symbol, **kw)
@@ -128,13 +132,15 @@ class ExtractionTest(unittest.TestCase):
     def test_a_missing_symbol_is_a_reason_not_an_empty_list(self) -> None:
         keys, why = self._keys(SOURCE_DRIFTED, symbol="does_not_exist")
         self.assertEqual(keys, [])
+        if why is None:
+            self.fail("a missing symbol must come with a reason")
         self.assertIn("has no symbol", why)
 
 
 class SourceReadingTest(unittest.TestCase):
     """The live half: a header row, or a stated reason there is none."""
 
-    def _dataset(self, fmt="csv", **kw):
+    def _dataset(self, fmt: str = "csv", **kw: Any) -> sfp.Dataset:
         return sfp.Dataset(
             id="d", url="https://example.invalid/x", fmt=fmt, sites=(), **kw
         )
@@ -185,7 +191,9 @@ class SourceReadingTest(unittest.TestCase):
 
 
 class VerdictTest(unittest.TestCase):
-    def _probe(self, source: str, body: bytes = LIVE_HEADER, manifest: str = MANIFEST):
+    def _probe(
+        self, source: str, body: bytes = LIVE_HEADER, manifest: str = MANIFEST
+    ) -> sfp.Report:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=source, manifest=manifest)
             return sfp.probe(root, root / sfp.DEFAULT_MANIFEST, fetch=fetch(body))
@@ -241,7 +249,7 @@ class NormalisationTest(unittest.TestCase):
         '    return r["gemeinde"], r["bfs_nr"], r["anzahl"]\n'
     )
 
-    def _probe(self, source: str, manifest: str, body: bytes):
+    def _probe(self, source: str, manifest: str, body: bytes) -> sfp.Report:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=source, manifest=manifest)
             return sfp.probe(root, root / sfp.DEFAULT_MANIFEST, fetch=fetch(body))
@@ -376,7 +384,7 @@ class NotAFindingTest(unittest.TestCase):
         self.assertEqual([h.read for h in report.hits], ["Schulgemeinde_alt"])
 
     def test_an_unreachable_source_is_not_a_clean_source(self) -> None:
-        def boom(url, limit):
+        def boom(url: str, limit: int) -> bytes:
             raise sfp.SourceError("URLError: connection refused")
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -407,7 +415,7 @@ class NotAFindingTest(unittest.TestCase):
 class ManifestValidationTest(unittest.TestCase):
     """Fail closed: a manifest that says nothing must not read as nothing to say."""
 
-    def _load(self, body: str):
+    def _load(self, body: str) -> list[sfp.Dataset]:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "schema_fields.toml"
             path.write_text(body, encoding="utf-8")

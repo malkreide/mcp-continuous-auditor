@@ -21,13 +21,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import sync_findings_issues as sfi  # noqa: E402
 
 
-def _summary(**over: object) -> dict:
+def _summary(**over: object) -> dict[str, Any]:
     base = {
         "outcome": "findings",
         "target": "o/r",
@@ -48,7 +49,7 @@ def _summary(**over: object) -> dict:
     return base
 
 
-def _state(summary: dict, label: str) -> str:
+def _state(summary: dict[str, Any], label: str) -> str:
     for entry in sfi.label_states(summary):
         if entry["label"] == label:
             return entry["state"]
@@ -227,7 +228,7 @@ class ClassTableTest(unittest.TestCase):
 class PlanTest(unittest.TestCase):
     MARKER = "<!-- nightly-audit:redteam -->"
 
-    def _open(self) -> list[dict]:
+    def _open(self) -> list[dict[str, Any]]:
         return [{"number": 7, "body": f"x\n{self.MARKER}\ny"}]
 
     def test_finding_creates_when_nothing_is_open(self) -> None:
@@ -282,18 +283,18 @@ class SyncTest(unittest.TestCase):
     """`sync()`'s REST calls, with `_req` swapped for a recorder. No network."""
 
     def setUp(self) -> None:
-        self.calls: list[tuple[str, str, dict | None]] = []
+        self.calls: list[tuple[str, str, dict[str, Any] | None]] = []
         self._real_req = sfi._req
         self._real_open = sfi._open_issues
-        self.open_issues: list[dict] = []
+        self.open_issues: list[dict[str, Any]] = []
 
         def fake_req(
-            method: str, url: str, token: str, body: dict | None = None
-        ) -> dict:
+            method: str, url: str, token: str, body: dict[str, Any] | None = None
+        ) -> dict[str, Any]:
             self.calls.append((method, url, body))
             return {"number": 99}
 
-        def fake_open(repo: str, label: str, token: str) -> list[dict]:
+        def fake_open(repo: str, label: str, token: str) -> list[dict[str, Any]]:
             self.calls.append(("GET", f"issues?labels={label}", None))
             return self.open_issues
 
@@ -304,7 +305,7 @@ class SyncTest(unittest.TestCase):
         sfi._req = self._real_req
         sfi._open_issues = self._real_open
 
-    def _body(self, index: int) -> dict:
+    def _body(self, index: int) -> dict[str, Any]:
         """The JSON body of one recorded call. A call that sent none fails here
         instead of as a `TypeError` on the subscript."""
         body = self.calls[index][2]
@@ -321,7 +322,7 @@ class SyncTest(unittest.TestCase):
             "state": state,
         }
 
-    def _tracked(self, label: str = "redteam") -> list[dict]:
+    def _tracked(self, label: str = "redteam") -> list[dict[str, Any]]:
         return [{"number": 7, "body": f"x\n{sfi._marker(label)}\ny"}]
 
     def test_unknown_makes_no_call_at_all(self) -> None:
@@ -378,7 +379,9 @@ class MainTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def _run(self, summary: dict, report: str = "# report") -> tuple[int, str]:
+    def _run(
+        self, summary: dict[str, Any], report: str = "# report"
+    ) -> tuple[int, str]:
         sp = self.dir / "s.json"
         rp = self.dir / "r.md"
         sp.write_text(json.dumps(summary), encoding="utf-8")

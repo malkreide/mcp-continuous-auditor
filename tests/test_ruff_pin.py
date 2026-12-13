@@ -180,7 +180,9 @@ class RealRepoTest(unittest.TestCase):
         for rel in paths:
             self.assertTrue((REPO_ROOT / rel).is_file(), f"{rel} missing")
 
-        read = lambda rel: (REPO_ROOT / rel).read_text(encoding="utf-8")  # noqa: E731
+        def read(rel: Path) -> str:
+            return (REPO_ROOT / rel).read_text(encoding="utf-8")
+
         ok, message = crp.compare(
             read(crp.REQUIREMENTS),
             read(crp.PRECOMMIT_CONFIG),

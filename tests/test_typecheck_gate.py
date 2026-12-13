@@ -239,7 +239,9 @@ class InvocationTest(unittest.TestCase):
     ROOT = pathlib.Path("/repo")
     CACHE = pathlib.Path("/tmp/cache")
 
-    def _runs(self, environ=None):
+    def _runs(
+        self, environ: dict[str, str] | None = None
+    ) -> list[tuple[str, list[str], dict[str, str]]]:
         runs = invocations(
             self.ROOT,
             ["scripts/a.py", "tests/test_bare.py"],
@@ -291,7 +293,13 @@ class AnchorTest(unittest.TestCase):
         "promptfoo/providers/p.py": "",
     }
 
-    def _tree(self, *, requirements=True, config=True, drop=()):
+    def _tree(
+        self,
+        *,
+        requirements: bool = True,
+        config: bool = True,
+        drop: tuple[str, ...] = (),
+    ) -> pathlib.Path:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = pathlib.Path(tmp.name)
@@ -348,7 +356,7 @@ class RealMypyTest(unittest.TestCase):
     # Through the package, as `test_checks_registry` imports `scripts.checks`.
     TEST_PACKAGE = "from scripts.checks import check\n\nvalue: int = check.value\n"
 
-    def _tree(self, **override):
+    def _tree(self, **override: str) -> pathlib.Path:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = pathlib.Path(tmp.name)

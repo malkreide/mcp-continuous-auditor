@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import ClassVar
 
@@ -141,7 +142,7 @@ class EveryGateIsBoundedTest(unittest.TestCase):
     # that, so accepting it here is not a hole.
     _BOUNDED = ("run_bounded", "run_in_target")
 
-    def _unbounded(self, predicate) -> list[tuple[int, str]]:
+    def _unbounded(self, predicate: Callable[[str], object]) -> list[tuple[int, str]]:
         return [
             (n, ln)
             for n, ln in self._logical_lines()

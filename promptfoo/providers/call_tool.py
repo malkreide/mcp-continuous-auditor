@@ -57,7 +57,9 @@ _DEFAULT_FIXTURES = _HERE.parent / "fixtures"
 _SERVER_REF = os.environ.get("MCP_SERVER_IMPORT", "zurich_opendata_mcp.server:mcp")
 
 
-def call_api(prompt: str, options: dict, context: dict) -> dict:
+def call_api(
+    prompt: str, options: dict[str, Any], context: dict[str, Any]
+) -> dict[str, Any]:
     """promptfoo provider entrypoint. Returns {"output": <json str>} or {"error": ...}."""
     vars_ = (context or {}).get("vars", {})
     tool = vars_.get("tool")
@@ -107,7 +109,7 @@ def _fixture_payload(fixture: str | None) -> Any:
     return json.loads((base / name).read_text(encoding="utf-8"))
 
 
-def _split_routes(payload: Any) -> tuple[Any, list[dict]]:
+def _split_routes(payload: Any) -> tuple[Any, list[dict[str, Any]]]:
     """Separate a fixture's default response from its `_routes`.
 
     ONE FIXTURE PER TEST USED TO MEAN ONE RESPONSE PER TEST, and a tool that makes
@@ -129,7 +131,7 @@ def _split_routes(payload: Any) -> tuple[Any, list[dict]]:
     return payload, []
 
 
-def _request_record(method: str, url: Any, kwargs: dict) -> dict:
+def _request_record(method: str, url: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
     """What a tool sent upstream, JSON-safe, for routing and for the assertions."""
     record = {"method": str(method).upper(), "url": str(url)}
     for key in ("params", "json", "data", "content"):
@@ -172,7 +174,7 @@ def _result_to_json(result: Any) -> str:
     """
     content = getattr(result, "content", None)
     if isinstance(content, list) and content:
-        text = getattr(content[0], "text", None)
+        text: str | None = getattr(content[0], "text", None)
         if text is not None:
             return text
     for attr in ("structured_content", "structuredContent", "data"):
@@ -187,7 +189,7 @@ def _resource_to_json(result: Any) -> str:
     blocks = getattr(result, "contents", result)
     if isinstance(blocks, list) and blocks:
         first = blocks[0]
-        text = getattr(first, "text", None)
+        text: str | None = getattr(first, "text", None)
         if text is not None:
             return text
         blob = getattr(first, "blob", None)
@@ -325,14 +327,14 @@ async def _list(client: Any, kind: str) -> str:
     return json.dumps(first, ensure_ascii=False)
 
 
-def _input_schema_of(tool: Any) -> dict:
+def _input_schema_of(tool: Any) -> dict[str, Any]:
     """A tool's input schema under either spelling (`mcp` 2.x snake_cases it)."""
     return (
         getattr(tool, "inputSchema", None) or getattr(tool, "input_schema", None) or {}
     )
 
 
-async def _check_args(client: Any, tool: str, args: dict) -> None:
+async def _check_args(client: Any, tool: str, args: dict[str, Any]) -> None:
     """Refuse a call whose arguments cannot reach the tool body.
 
     WHY THIS EXISTS. zurich-opendata-mcp has taken one Pydantic model per tool,
@@ -378,13 +380,13 @@ async def _check_args(client: Any, tool: str, args: dict) -> None:
 async def _invoke(
     tool: str | None,
     resource: str | None,
-    args: dict,
+    args: dict[str, Any],
     fixture: str | None,
     listing: str | None = None,
-) -> tuple[str, list[dict]]:
+) -> tuple[str, list[dict[str, Any]]]:
     mcp = _load_server()
     payload, routes = _split_routes(_fixture_payload(fixture))
-    requests: list[dict] = []
+    requests: list[dict[str, Any]] = []
 
     async def _fake_request(
         self: Any, method: str, url: Any, *a: Any, **k: Any

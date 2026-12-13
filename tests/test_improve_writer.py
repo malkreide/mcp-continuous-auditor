@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -30,7 +31,7 @@ DIFF = (
 
 def response(
     text: str, stop: str = "end_turn", tokens: tuple[int, int] = (100, 50)
-) -> dict:
+) -> dict[str, Any]:
     return {
         "content": [{"type": "text", "text": text}],
         "stop_reason": stop,
@@ -63,8 +64,10 @@ class ImproveWriterTest(unittest.TestCase):
                 os.environ[k] = v
         self.tmp.cleanup()
 
-    def run_writer(self, resp: dict | Exception) -> int:
-        def transport(url: str, headers: dict, body: bytes, timeout: float) -> dict:
+    def run_writer(self, resp: dict[str, Any] | Exception) -> int:
+        def transport(
+            url: str, headers: dict[str, Any], body: bytes, timeout: float
+        ) -> dict[str, Any]:
             self.last_url, self.last_headers = url, headers
             if isinstance(resp, Exception):
                 raise resp
@@ -118,9 +121,11 @@ class ImproveWriterTest(unittest.TestCase):
         Path(os.environ["IMPROVE_JOURNAL"]).write_text(
             '{"verdict": "discard", "grund": "flaky", "candidate": "candidate-1.patch"}\n'
         )
-        captured: dict = {}
+        captured: dict[str, Any] = {}
 
-        def transport(url: str, headers: dict, body: bytes, timeout: float) -> dict:
+        def transport(
+            url: str, headers: dict[str, Any], body: bytes, timeout: float
+        ) -> dict[str, Any]:
             import json
 
             captured.update(json.loads(body))

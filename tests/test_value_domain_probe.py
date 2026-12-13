@@ -23,7 +23,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -105,7 +107,7 @@ def make_target(tmp: Path, *, source: str, manifest: str = MANIFEST) -> Path:
     return root
 
 
-def fetch(body: bytes):
+def fetch(body: bytes) -> Callable[[str, int], bytes]:
     return lambda url, limit: body[:limit]
 
 
@@ -141,7 +143,9 @@ class ClassifyTest(unittest.TestCase):
 class CoercionExtractionTest(unittest.TestCase):
     """Which columns the code turns into numbers, and how it was written."""
 
-    def _find(self, source: str, symbol: str = "aggregate", **kw):
+    def _find(
+        self, source: str, symbol: str = "aggregate", **kw: Any
+    ) -> tuple[list[vdp.Coercion], str | None]:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=source)
             site = sfp.Site(file="src/pkg/datasets.py", symbol=symbol, **kw)
@@ -189,7 +193,7 @@ class CoercionExtractionTest(unittest.TestCase):
 
 
 class VerdictTest(unittest.TestCase):
-    def _probe(self, source: str, body: bytes = LIVE_CSV, **kw):
+    def _probe(self, source: str, body: bytes = LIVE_CSV, **kw: Any) -> vdp.Report:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=source)
             return vdp.probe(root, root / sfp.DEFAULT_MANIFEST, fetch=fetch(body), **kw)
@@ -273,7 +277,7 @@ def aggregate(rows):
     return [_parse_count(r.get("anzahl")) for r in rows]
 """
 
-    def _probe(self, manifest: str):
+    def _probe(self, manifest: str) -> vdp.Report:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=self.SOURCE, manifest=manifest)
             return vdp.probe(root, root / sfp.DEFAULT_MANIFEST, fetch=fetch(LIVE_CSV))
@@ -318,7 +322,9 @@ def aggregate(rows):
 class TruncationRuleTest(unittest.TestCase):
     """What a capped read is allowed to conclude."""
 
-    def _probe(self, body: bytes, max_bytes: int, source: str = SOURCE_DIRECT):
+    def _probe(
+        self, body: bytes, max_bytes: int, source: str = SOURCE_DIRECT
+    ) -> vdp.Report:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=source)
             return vdp.probe(
@@ -359,7 +365,7 @@ class NormalisationTest(unittest.TestCase):
         'delimiter = ";"', 'delimiter = ";"\nnormalised = "lower"'
     )
 
-    def _probe(self, manifest: str, body: bytes = TITLE_CASE):
+    def _probe(self, manifest: str, body: bytes = TITLE_CASE) -> vdp.Report:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=SOURCE_DIRECT, manifest=manifest)
             return vdp.probe(root, root / sfp.DEFAULT_MANIFEST, fetch=fetch(body))
@@ -383,7 +389,9 @@ class NormalisationTest(unittest.TestCase):
 
 
 class NotAFindingTest(unittest.TestCase):
-    def _probe(self, source: str, body: bytes = LIVE_CSV, manifest: str = MANIFEST):
+    def _probe(
+        self, source: str, body: bytes = LIVE_CSV, manifest: str = MANIFEST
+    ) -> vdp.Report:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_target(Path(tmp), source=source, manifest=manifest)
             return vdp.probe(root, root / sfp.DEFAULT_MANIFEST, fetch=fetch(body))
@@ -400,7 +408,7 @@ class NotAFindingTest(unittest.TestCase):
         self.assertIn("schema_field_probe", " ".join(report.results[0].unverified))
 
     def test_an_unreachable_source_is_not_a_clean_source(self) -> None:
-        def boom(url, limit):
+        def boom(url: str, limit: int) -> bytes:
             raise sfp.SourceError("URLError: connection refused")
 
         with tempfile.TemporaryDirectory() as tmp:

@@ -20,6 +20,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -154,7 +155,7 @@ class ImproveAcceptanceTest(unittest.TestCase):
             argv += ["--mutants-dir", str(mutants)]
         return ia.main(argv)
 
-    def journal_entries(self) -> list[dict]:
+    def journal_entries(self) -> list[dict[str, Any]]:
         return [
             json.loads(line)
             for line in self.journal.read_text().splitlines()
