@@ -16,11 +16,15 @@ cleanly when fastmcp is absent. To run it, provide fastmcp, e.g.:
 from __future__ import annotations
 
 import asyncio
+import importlib.metadata
+import inspect
 import json
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -162,6 +166,70 @@ class SmokeTargetTest(unittest.TestCase):
         listing = json.loads(out["output"])
         self.assertIs(listing["repeat_identical"], True)
         self.assertEqual(sorted(listing["names"]), ["health", "record_count"])
+
+    def test_neither_script_reads_the_deprecated_schema_alias(self) -> None:
+        """fastmcp 4 puts `inputSchema` and `outputSchema` back onto the SDK's
+        Tool class as properties that warn. The warning comes once per process,
+        so an earlier read anywhere in the suite would hide a later one; the
+        reads are counted here instead, on the real objects the client returns."""
+        import call_tool as ct
+        import generate_schemas as gs
+
+        async def a_listed_tool() -> object:
+            async with gs.in_memory_client(gs._load_server()) as client:  # type: ignore[attr-defined]
+                return gs._tools_of(await client.list_tools())[0]
+
+        tool_class = type(asyncio.run(a_listed_tool()))
+        installed = importlib.metadata.version("fastmcp")
+        pinned = re.search(
+            r"^fastmcp==(\S+)",
+            (REPO / "requirements-test.txt").read_text(encoding="utf-8"),
+            re.MULTILINE,
+        )
+        assert pinned is not None, "requirements-test.txt pins no fastmcp"
+        reads: list[str] = []
+        shims: dict[str, property] = {}
+        for alias in ("inputSchema", "outputSchema"):
+            shim = inspect.getattr_static(tool_class, alias, None)
+            if not isinstance(shim, property):
+                # No alias, nothing to count. A fastmcp 3.x installed by hand
+                # is like that: on `mcp` 1.x the camelCase names are the real
+                # fields. On the locked fastmcp, which CI installs, a green
+                # without the alias would mean nothing — so there it fails.
+                if installed == pinned.group(1):
+                    self.fail(
+                        f"the locked fastmcp {installed} puts no {alias} alias on "
+                        f"{tool_class.__module__}.{tool_class.__name__}; this "
+                        "test counts reads of it and has nothing left to count"
+                    )
+                self.skipTest(
+                    f"fastmcp {installed} puts no {alias} alias on the Tool class; "
+                    f"the locked {pinned.group(1)} does"
+                )
+            assert shim.fget is not None
+            shims[alias] = shim
+        # Swapped only once both are known to be there, so a skip or a failure
+        # above cannot leave one of them swapped for the rest of the run.
+        for alias, shim in shims.items():
+
+            def counted(obj: object, alias: str = alias, read: Any = shim.fget) -> Any:
+                reads.append(alias)
+                return read(obj)
+
+            setattr(tool_class, alias, property(counted))
+        try:
+            schemas = asyncio.run(gs._collect())
+            out = ct.call_api(
+                "", {}, {"vars": {"tool": "record_count", "fixture": "records"}}
+            )
+        finally:
+            for alias, shim in shims.items():
+                setattr(tool_class, alias, shim)
+        # Both scripts did their work — the schemas and the argument check came
+        # from the current names — and neither touched the alias.
+        self.assertIn("record_count", schemas)
+        self.assertIn("output", out, msg=out)
+        self.assertEqual(reads, [])
 
 
 if __name__ == "__main__":

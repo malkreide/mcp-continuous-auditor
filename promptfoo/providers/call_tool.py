@@ -50,7 +50,7 @@ import importlib
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 _HERE = Path(__file__).resolve().parent
@@ -331,11 +331,23 @@ async def _list(client: Any, kind: str) -> str:
     return json.dumps(first, ensure_ascii=False)
 
 
+_ABSENT = object()
+
+
 def _input_schema_of(tool: Any) -> dict[str, Any]:
-    """A tool's input schema under either spelling (`mcp` 2.x snake_cases it)."""
-    return (
-        getattr(tool, "inputSchema", None) or getattr(tool, "input_schema", None) or {}
-    )
+    """A tool's input schema, read under the name its SDK actually uses.
+
+    `mcp` 2.x calls it `input_schema`, and fastmcp 4 runs on that. `mcp` 1.x,
+    under every fastmcp 3.x, has only `inputSchema`. fastmcp 4 puts
+    `inputSchema` back onto the 2.x class as a deprecated alias that warns, so
+    the camelCase name is asked only when the snake_case one is ABSENT — not
+    when it is merely empty. Both reads take a default, so a pydantic model's
+    `__getattr__` cannot raise.
+    """
+    schema = getattr(tool, "input_schema", _ABSENT)
+    if schema is _ABSENT:
+        schema = getattr(tool, "inputSchema", None)
+    return cast("dict[str, Any] | None", schema) or {}
 
 
 async def _check_args(client: Any, tool: str, args: dict[str, Any]) -> None:
