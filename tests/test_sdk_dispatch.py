@@ -25,6 +25,7 @@ which drives the (b) path end to end.
 from __future__ import annotations
 
 import importlib.util
+import re
 import types
 import unittest
 from pathlib import Path
@@ -216,6 +217,27 @@ class EveryCallSiteDispatchesTest(unittest.TestCase):
         )
         self.assertIn("from fastmcp import FastMCP", text)
         self.assertIn("NOT the renamed SDK class", text)
+
+    def test_the_smoke_fixture_names_the_major_lines_the_lock_holds(self) -> None:
+        """Which fastmcp sits next to which mcp, read against the lock.
+
+        The fixture said that the two could not share an environment, while
+        the test lock held fastmcp 4 next to mcp 2. A lock moved to another
+        major line has to move that sentence with it.
+        """
+        text = (REPO / "tests" / "fixtures" / "smoke_server.py").read_text(
+            encoding="utf-8"
+        )
+        lock = (REPO / "requirements-test.txt").read_text(encoding="utf-8")
+        major = {}
+        for name in ("fastmcp", "mcp"):
+            found = re.search(rf"^{name}==(\d+)\.", lock, re.MULTILINE)
+            assert found is not None, f"requirements-test.txt pins no {name}"
+            major[name] = found.group(1)
+        self.assertIn(
+            f"holds a fastmcp {major['fastmcp']}.x with an mcp {major['mcp']}.x",
+            " ".join(text.split()),
+        )
 
 
 if __name__ == "__main__":
