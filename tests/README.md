@@ -358,6 +358,10 @@ That takes the newest fastmcp. CI runs the versions locked in
 python -m pip install --require-hashes -r requirements-lint.txt -r requirements-test.txt
 ```
 
+The lock does not move by itself. `.github/workflows/lock-drift.yml` says,
+weekly, when fastmcp or httpx have released past it, and what that asks for;
+`test_lock_drift.py` holds what it decides, without network.
+
 No network is used: the provider's httpx call is mocked against
 `tests/smoke_fixtures/`.
 

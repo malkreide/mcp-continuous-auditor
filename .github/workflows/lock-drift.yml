@@ -1,0 +1,72 @@
+# Has fastmcp, or anything else requirements-test.in names, moved past the lock?
+#
+# WHAT THIS COMPLETES. requirements-test.txt pins fastmcp, httpx and their tree
+# with hashes, so the test job installs the same bytes every time. That makes
+# it reproducible, and it makes it blind: nothing in the lock says when fastmcp
+# ships a release the tests have never seen. For a tool that audits MCP
+# servers, many of them built on fastmcp, that is the release that matters
+# most. This run makes it visible.
+#
+# WHY THIS IS NOT A PR GATE. Same reasoning as audit-pin-drift.yml: the lock is
+# deliberate. A gate that reddened every pull request the day fastmcp released
+# would train people to resolve the lock again without reading what changed,
+# which is the opposite of the point.
+#
+# A RED RESULT HERE IS NOT A DEFECT IN THIS REPOSITORY. The job summary names
+# the state per package — drift, blocked by the Python floor, a withdrawn pin,
+# or not measured — and what each one asks for. scripts/lock_drift.py explains
+# all five.
+
+name: lock-drift
+
+on:
+  schedule:
+    # Weekly, Mondays. Not daily: a release a week is the pace that matters,
+    # and a run that mostly says the same thing stops being read.
+    #
+    # 07:07 — after audit-pin-drift (06:53) and pr-health (06:23), so the
+    # Monday reds arrive one at a time.
+    - cron: "7 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Compare the test lock against the index
+        id: drift
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+        run: |
+          python scripts/lock_drift.py --format json > drift.json \
+            || echo "failed=true" >> "$GITHUB_OUTPUT"
+          cat drift.json
+
+      # The script renders the summary itself, so the tests run the same code
+      # the runner does. An empty or missing report still renders, with a
+      # pointer to the log: this step runs always, and a summary that dies takes
+      # the explanation with it.
+      - name: Write the findings into the job summary
+        if: always()
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+        run: python scripts/lock_drift.py --summary drift.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Red when the lock has drifted or could not be checked
+        if: steps.drift.outputs.failed == 'true'
+        run: |
+          echo "A watched package moved past the lock, its pin was withdrawn,"
+          echo "or the index could not be compared. The job summary says which,"
+          echo "and what to do about it."
+          exit 1

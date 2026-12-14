@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — a weekly run says when fastmcp or httpx have released past the test lock
+
+`requirements-test.txt` holds fastmcp, httpx and their tree at the versions of
+the day it was resolved. That keeps the test job reproducible, and it kept it
+blind: nothing said when fastmcp shipped a release the tests had never seen.
+For a tool that audits MCP servers, many of them built on fastmcp, that is the
+release that matters most. The entry below left this open.
+
+* **`scripts/lock_drift.py`** compares, for every name in
+  `requirements-test.in`, the version the lock pins with the index. It reads
+  the index as `yank_probe` does (the Simple API in its PEP 691 shape, yank
+  flags per file), and it writes nothing.
+  * Only the names of the input file, not all 63 pins: those are the choices,
+    the rest follows them. To watch `mcp` as well, name it in
+    `requirements-test.in`.
+  * The newest release is the newest a plain `pip install` would take: neither
+    yanked nor a pre-release. Measured on 14 December 2026: PyPI lists httpx
+    1.0.dev3 beside 0.29.0.
+  * Each newer release is held against the Python the lock is resolved for,
+    3.11. Measured: fastmcp 4.2.9 asks for `>=3.11`, exactly that floor. A
+    release that asks for more cannot enter the lock, and advice to resolve
+    again would send someone the wrong way.
+* **Five states, because the next step differs for each:**
+  * OK: the pin is the newest release.
+  * DRIFT: a newer release admits 3.11. `compile --upgrade-package NAME`, read
+    what changed, run the suite.
+  * BLOCKED: newer releases exist, none admits 3.11. A decision about Python,
+    not a bump.
+  * WITHDRAWN: the pin is yanked, with the reason the index gives, or gone.
+  * UNKNOWN: the index did not answer, a `requires-python` could not be read,
+    or two versions could not be ordered (4.3.0 against 4.3.0rc1). Never a
+    pass.
+* **`.github/workflows/lock-drift.yml`** runs it Mondays at 07:07 UTC and by
+  hand. It is not a PR gate, for the reason `audit-pin-drift.yml` gives: a gate
+  that reddens every pull request the day fastmcp releases trains people to
+  resolve without reading what changed.
+  * The job summary has one row per package and the advice for the states
+    present, no other. Only DRIFT says to resolve again.
+  * The script renders the summary itself (`--summary drift.json`), so the
+    tests run what the runner runs. An empty or broken report still renders.
+* An input without names, or a name the lock does not pin exactly once, ends
+  with exit 2 before the index is asked.
+* **Tests:** `tests/test_lock_drift.py`, 41 tests without network: every state,
+  pre-releases, yanked releases on the way, the floor per file, the summary on
+  a report `main()` wrote, the workflow's commands, and that `PYTHON_FLOOR` is
+  the oldest Python of `tests.yml`, which the BLOCKED advice states.
+* `tests/test_gates_cp1252.py` lists the script among those it does not run:
+  it asks the index.
+
+Measured today: fastmcp 4.2.9 and httpx 0.29.0 are the newest releases, and
+the run is green.
+
 ### Changed — fastmcp, httpx and their tree are locked too, and the test job installs nothing unverified
 
 `tests.yml` installed fastmcp and httpx unpinned, in a second call constrained

@@ -16,6 +16,9 @@
 #
 #     python scripts/lint_hashes.py compile --upgrade-package fastmcp
 #
-# Check 9 holds every name here pinned there.
+# Check 9 holds every name here pinned there, and
+# .github/workflows/lock-drift.yml compares each of them, weekly, with the
+# newest release on the index. To watch another package, mcp say, name it
+# here: it is then also resolved as a choice of its own.
 fastmcp
 httpx

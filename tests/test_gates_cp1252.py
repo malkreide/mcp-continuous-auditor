@@ -69,6 +69,7 @@ NICHT_GEFAHREN: dict[str, str] = {
         "Kommentar; `update` und `check` fragen PyPI ab, `compile` braucht uv "
         "und Netz, `update` und `compile` schreiben die Sperrdateien"
     ),
+    "scripts/lock_drift.py": "fragt den Paketindex ab (Netz)",
     "scripts/pr_health.py": "braucht --manifest, fragt die GitHub-API ab, schreibt JSON",
     "scripts/telegram_intake.py": "braucht Bot-Token und Netz, legt Issues an",
 }
