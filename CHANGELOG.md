@@ -7,6 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — the schema gate and the provider no longer read a schema under its deprecated name
+
+`promptfoo/providers/call_tool.py` read a tool's input schema as `inputSchema`
+first and `input_schema` second. `schemas/generate_schemas.py` did the same
+for the output schema. Under the test lock, fastmcp 4.2.9 on mcp 2.3.0, that
+drew a `FastMCPDeprecationWarning` from each: `Tool.inputSchema` from the
+provider, `Tool.outputSchema` from the schema gate. Both stood in the suite's
+output.
+
+* **Measured** with an in-memory client, on one tool with a return type and
+  one without:
+  * mcp 2.3.0 with its own client: only `input_schema` and `output_schema`.
+    The camelCase names do not exist. `output_schema` is None for a tool that
+    declares none.
+  * fastmcp 4.2.9 on mcp 2.3.0: the same class, plus `inputSchema` and
+    `outputSchema` as properties that fastmcp puts onto it at import. They
+    return the snake_case value and warn once per process and name, not on
+    every read. `FASTMCP_MCP_CAMELCASE_COMPAT=false` removes them.
+  * fastmcp 3.4.15 on mcp 1.30.0: only `inputSchema` and `outputSchema`. The
+    snake_case names do not exist.
+* **What was not wrong: the result.** Every combination got the right schema.
+  With the alias switched off, the old code fell through to the snake_case
+  name. `-W error` does not turn the warning into an exception either: fastmcp
+  registers its own filter for its warning class at import. The cost was one
+  warning per run, and a read order that put the deprecated name first.
+* **The order now:** the snake_case name first. The camelCase name is read
+  only when the snake_case one is absent, not when it is empty or None. A
+  None `output_schema` is the answer for a tool without one. Asking the alias
+  then would draw the warning after all.
+* **`tests/test_sdk_dispatch.py`** now tests four things:
+  * the input schema is read under both spellings, as the output schema
+    already was;
+  * a stub whose camelCase property raises shows that the alias stays unread
+    when the current name answers, with `{}` and with None too;
+  * a pydantic-style stub with only the 1.x names shows the fallback;
+  * six mutations all fail it: the old order, the new order joined with
+    `or`, and no fallback, each in both files.
+* **`tests/test_smoke_target.py`** swaps the two properties on the real Tool
+  class for counting ones. It then runs the schema gate and a provider call,
+  and asserts zero reads.
+  * It counts reads rather than watching for the warning. The warning comes
+    once per process, so an earlier read would hide it.
+  * Under the locked fastmcp it fails if the alias is gone, because a green
+    would then mean nothing. Under a fastmcp 3 installed by hand it skips and
+    says why.
+  * The old order fails it in both files.
+* **The skill** said the output schema is `output_schema` in the SDK and
+  `outputSchema` in fastmcp. The spelling follows the SDK major, not the
+  project. The skill now says so and gives the read order.
+
 ### Fixed — eleven more files no longer say fastmcp and the SDK cannot share an environment
 
 The entry below fixed the smoke fixture and left the same claim standing in

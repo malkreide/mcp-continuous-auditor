@@ -162,7 +162,8 @@ class ResultShapeTest(unittest.TestCase):
         self.assertEqual(gs._tools_of(["a", "b"]), ["a", "b"])
 
     def test_the_output_schema_is_read_under_both_spellings(self) -> None:
-        # mcp 2.x: output_schema. fastmcp: outputSchema.
+        # mcp 2.x, and fastmcp 4 on it: output_schema. mcp 1.x, under every
+        # fastmcp 3.x: only outputSchema.
         self.assertEqual(
             gs.output_schema_of(types.SimpleNamespace(output_schema={"t": 1})), {"t": 1}
         )
@@ -170,6 +171,56 @@ class ResultShapeTest(unittest.TestCase):
             gs.output_schema_of(types.SimpleNamespace(outputSchema={"t": 2})), {"t": 2}
         )
         self.assertIsNone(gs.output_schema_of(types.SimpleNamespace()))
+
+    def test_the_input_schema_is_read_under_both_spellings(self) -> None:
+        # The promptfoo provider checks arguments against it; same two SDK lines.
+        self.assertEqual(
+            ct._input_schema_of(types.SimpleNamespace(input_schema={"t": 1})), {"t": 1}
+        )
+        self.assertEqual(
+            ct._input_schema_of(types.SimpleNamespace(inputSchema={"t": 2})), {"t": 2}
+        )
+        self.assertEqual(ct._input_schema_of(types.SimpleNamespace()), {})
+
+    def test_the_deprecated_alias_is_not_read_when_the_current_name_answers(
+        self,
+    ) -> None:
+        # fastmcp 4 puts `inputSchema` and `outputSchema` back onto the SDK 2.x
+        # Tool class as properties that warn. Reading them first drew that
+        # warning on every run of the schema gate and the provider. An empty
+        # answer under the current name — a tool that declares no output
+        # schema — is still the answer, so the alias stays unread then too.
+        def tool(current: str, alias: str, value: object) -> object:
+            def deprecated(_self: object) -> object:
+                raise AssertionError(f"read the deprecated alias {alias}")
+
+            return type("Tool", (), {current: value, alias: property(deprecated)})()
+
+        for value in ({"t": 1}, None):
+            with self.subTest(read="output_schema", value=value):
+                self.assertEqual(
+                    gs.output_schema_of(tool("output_schema", "outputSchema", value)),
+                    value,
+                )
+        for value in ({"t": 1}, {}):
+            with self.subTest(read="input_schema", value=value):
+                self.assertEqual(
+                    ct._input_schema_of(tool("input_schema", "inputSchema", value)),
+                    value,
+                )
+
+    def test_a_pydantic_model_without_the_current_name_falls_back(self) -> None:
+        # The `mcp` 1.x shape: the snake_case name is no field at all, and the
+        # pydantic model raises AttributeError for it instead of returning None.
+        class OneX:
+            inputSchema = {"in": True}  # noqa: N815, RUF012 - the 1.x field name; throwaway stub
+            outputSchema = {"out": True}  # noqa: N815, RUF012 - the 1.x field name; throwaway stub
+
+            def __getattr__(self, item: str) -> None:
+                raise AttributeError(item)
+
+        self.assertEqual(gs.output_schema_of(OneX()), {"out": True})
+        self.assertEqual(ct._input_schema_of(OneX()), {"in": True})
 
     def test_a_pydantic_style_getattr_raiser_does_not_blow_up(self) -> None:
         # `mcp` 2.x tools are pydantic models: attribute access for a missing

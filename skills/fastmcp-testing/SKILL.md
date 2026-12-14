@@ -34,8 +34,12 @@ requires:
   way; two shapes differ:
   - `list_tools()` returns a `ListToolsResult` in (a) and a plain list in (b) —
     read `getattr(listing, "tools", listing)`.
-  - the output schema is `output_schema` in (a) and `outputSchema` in (b) —
-    read both with a default so a pydantic model's `__getattr__` cannot raise.
+  - the schemas follow the SDK major, not the project: `input_schema` and
+    `output_schema` on `mcp` 2.x (fastmcp 4 runs on it), only `inputSchema`
+    and `outputSchema` on `mcp` 1.x (every fastmcp 3.x). fastmcp 4 puts the
+    camelCase names back as an alias that warns — read the snake_case name
+    first and the camelCase one only when the first is absent, both with a
+    default so a pydantic model's `__getattr__` cannot raise.
 - A test that depends on the network is a bug — make it deterministic.
 
 ## Pattern

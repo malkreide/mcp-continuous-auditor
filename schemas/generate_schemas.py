@@ -30,7 +30,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 _HERE = Path(__file__).resolve().parent
 _SERVER_REF = os.environ.get("MCP_SERVER_IMPORT", "zurich_opendata_mcp.server:mcp")
@@ -115,13 +115,24 @@ def _tools_of(listing: Any) -> list[Any]:
     return list(getattr(listing, "tools", listing))
 
 
-def output_schema_of(tool: object) -> dict[str, Any] | None:
-    """A tool's output schema under either spelling.
+_ABSENT = object()
 
-    `mcp` 2.x uses `output_schema`, `fastmcp` uses `outputSchema`. Both are read
-    with a default so the pydantic model's `__getattr__` cannot raise.
+
+def output_schema_of(tool: object) -> dict[str, Any] | None:
+    """A tool's output schema, read under the name its SDK actually uses.
+
+    `mcp` 2.x calls it `output_schema`, and fastmcp 4 runs on that; it holds
+    None for a tool that declares no output schema. `mcp` 1.x, under every
+    fastmcp 3.x, has only `outputSchema`. fastmcp 4 puts `outputSchema` back
+    onto the 2.x class as a deprecated alias that warns, so the camelCase name
+    is asked only when the snake_case one is ABSENT — a None there is an
+    answer, not a reason to ask the alias. Both reads take a default, so a
+    pydantic model's `__getattr__` cannot raise.
     """
-    return getattr(tool, "outputSchema", None) or getattr(tool, "output_schema", None)
+    schema = getattr(tool, "output_schema", _ABSENT)
+    if schema is _ABSENT:
+        schema = getattr(tool, "outputSchema", None)
+    return cast("dict[str, Any] | None", schema)
 
 
 async def _collect() -> dict[str, dict[str, Any]]:
