@@ -43,23 +43,25 @@ def _load_server() -> object:
 
 
 # --------------------------------------------------------------------------
-# TWO DIFFERENT THINGS ARE CALLED FASTMCP, and they cannot share an environment.
+# TWO DIFFERENT THINGS ARE CALLED FASTMCP.
 #
 #   (a) `mcp` — the OFFICIAL SDK. Its server class is
 #       `mcp.server.mcpserver.MCPServer`, renamed from `mcp.server.fastmcp.FastMCP`
 #       in the 2.0 break (which removed the old module with no shim). Its
-#       in-memory client is `mcp.client.client.Client`.
-#   (b) `fastmcp` — a SEPARATE project on PyPI with its own major line
-#       (3.x while the SDK is at 2.x). `fastmcp.FastMCP` driven by
-#       `fastmcp.Client`. Still current, still correct, NOT the thing renamed.
+#       in-memory client is `mcp.client.client.Client`, which 1.x does not ship.
+#   (b) `fastmcp` — a SEPARATE project on PyPI with its own major line.
+#       `fastmcp.FastMCP` driven by `fastmcp.Client`. Still current, still
+#       correct, NOT the thing renamed.
 #
-# They are mutually exclusive: `fastmcp` (via `fastmcp-slim`) still requires
-# `mcp` 1.x, so in an environment holding `mcp` 2.x even `import fastmcp` raises
-# `ImportError: cannot import name 'McpError' from 'mcp.shared.exceptions'`.
+# Every `fastmcp` brings the SDK with it, and its major decides which: every
+# 3.x release requires `mcp<2` (through `fastmcp-slim` from 3.3), every 4.x
+# release `mcp>=2,<3`. pip refuses the other pairings. So beside fastmcp 3 the
+# SDK's client is missing, and beside fastmcp 4 both clients import.
 #
 # So this script cannot pin either one — the portfolio contains both, and this
-# file runs INSIDE whichever target it is pointed at. It asks the environment,
-# preferring the SDK when the server object came from it. Before this, the hard
+# file runs INSIDE whichever target it is pointed at. It asks the server object
+# which project owns it, then falls back to the other client; what imports
+# cannot tell the two apart beside fastmcp 4. Before this, the hard
 # `from fastmcp import Client` made the schema gate unrunnable against every
 # target that had migrated to the 2.x SDK.
 # --------------------------------------------------------------------------
@@ -100,8 +102,8 @@ def in_memory_client(server: object) -> object:
         "no in-memory client available for a server of type "
         f"{type(server).__module__}.{type(server).__name__}. Tried the official "
         "SDK (`mcp>=2`, `mcp.client.client.Client`) and the standalone `fastmcp` "
-        "package (`fastmcp.Client`) — they are different projects and cannot be "
-        "installed together. Details: " + "; ".join(problems)
+        "package (`fastmcp.Client`) — different projects; fastmcp 3.x needs "
+        "`mcp<2`, fastmcp 4.x `mcp>=2`. Details: " + "; ".join(problems)
     )
 
 

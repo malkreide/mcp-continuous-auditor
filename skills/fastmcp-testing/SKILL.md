@@ -8,18 +8,19 @@ requires:
 # MCP server testing (in-memory client + recorded fixtures)
 
 > **The name is ambiguous — read this before you rename anything.** Two
-> different projects are called FastMCP, and they cannot be installed in the
-> same environment:
+> different projects are called FastMCP:
 >
 > | | package | server class | in-memory client |
 > |---|---|---|---|
 > | **(a)** the official SDK | `mcp` | `mcp.server.mcpserver.MCPServer` — **renamed** from `mcp.server.fastmcp.FastMCP` in the 2.0 break, which removed the old module with no shim | `mcp.client.client.Client` |
-> | **(b)** a separate project | `fastmcp` | `fastmcp.FastMCP` — **not** renamed, still current, on its own major line (3.x while the SDK is at 2.x) | `fastmcp.Client` |
+> | **(b)** a separate project | `fastmcp` | `fastmcp.FastMCP` — **not** renamed, still current, on its own major line | `fastmcp.Client` |
 >
-> `fastmcp` still requires `mcp` 1.x, so in an environment holding `mcp` 2.x even
-> `import fastmcp` raises `ImportError: cannot import name 'McpError'`. Find out
-> which one the repo in front of you uses — `pyproject.toml` settles it — before
-> touching an import. A blind search-and-replace across the two does damage.
+> Every `fastmcp` brings the SDK with it, and its major decides which: every 3.x
+> release requires `mcp<2`, every 4.x release `mcp>=2,<3`, and pip refuses the
+> other pairings. Beside fastmcp 4 both imports work, so an import that succeeds
+> does not tell you which project a server is built on. Find out which one the
+> repo in front of you uses — `pyproject.toml` settles it — before touching an
+> import. A blind search-and-replace across the two does damage.
 >
 > This skill's name is kept for continuity; it covers both.
 

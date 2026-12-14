@@ -593,9 +593,9 @@ def pred_sdk_upper_bound(ctx: Ctx) -> Cell:
 def pred_sdk_flavour(ctx: Ctx) -> Cell:
     """Which of the two MCP SDKs this target is built on, and the fastmcp-4 risk.
 
-    Two different projects are called FastMCP and cannot share an environment:
-    the official `mcp` SDK (2.x, `MCPServer`) and the standalone `fastmcp`
-    package (now 4.x, breaking, with 3.x pinning `mcp<2.0`). Which one a server
+    Two different projects are called FastMCP: the official `mcp` SDK (2.x,
+    `MCPServer`) and the standalone `fastmcp` package (now 4.x, breaking, on
+    `mcp>=2`; 3.x pins `mcp<2.0`). Which one a server
     uses decides its whole migration path, and until now the matrix could not see
     it — `sdk_major` reads a NUMBER and reports `2` for both `mcp>=2` and
     `fastmcp>=2`, which are not the same statement.
@@ -622,9 +622,10 @@ def pred_sdk_flavour(ctx: Ctx) -> Cell:
         FLAG,
         "fastmcp",
         f"{spec!r} — the standalone `fastmcp` package with no upper bound. "
-        "fastmcp 4.0 is released and breaking; fastmcp 3.x pins `mcp<2.0`, so "
-        "this target cannot move onto the official SDK 2.x line without leaving "
-        "fastmcp behind. Pin the major before deciding which way it goes",
+        "fastmcp 4.0 is released and breaking, and it moves the SDK under it "
+        "too: fastmcp 3.x pins `mcp<2.0`, 4.x requires `mcp>=2`. The next "
+        "unrelated install can carry this target across both majors at once. "
+        "Pin the major before deciding which way it goes",
     )
 
 

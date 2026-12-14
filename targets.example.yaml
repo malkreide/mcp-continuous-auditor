@@ -53,8 +53,8 @@ targets:
     #   sdk_upper_bound  is the resolved SDK major fixed, or is it whatever the
     #                    next install picks? `fastmcp` 4.0 is out and breaking.
     #   sdk_flavour      the official `mcp` SDK or the standalone `fastmcp`
-    #                    package — two different projects that cannot share an
-    #                    environment, and `sdk_major` reports `2` for both.
+    #                    package — two different projects, and `sdk_major`
+    #                    reports `2` for both.
     #
     # Turn them on for every target once the migration starts; the outlier pass
     # then names the row that breaks the pattern without being told what to

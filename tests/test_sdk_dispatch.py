@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The in-memory-client dispatch: which "FastMCP" is this server?
 
-TWO DIFFERENT PROJECTS carry the name and cannot share an environment:
+TWO DIFFERENT PROJECTS carry the name:
 
   (a) ``mcp`` — the official SDK. Server class ``mcp.server.mcpserver.MCPServer``,
       renamed from ``mcp.server.fastmcp.FastMCP`` in the 2.0 break (old module
@@ -9,10 +9,12 @@ TWO DIFFERENT PROJECTS carry the name and cannot share an environment:
   (b) ``fastmcp`` — a separate PyPI project on its own major line. Server class
       ``fastmcp.FastMCP``, client ``fastmcp.Client``. NOT renamed, still current.
 
-``fastmcp`` still requires ``mcp`` 1.x, so alongside ``mcp`` 2.x even
-``import fastmcp`` raises. That is why the auditor cannot pin either one: three
-of its scripts run INSIDE the target's environment, and the portfolio contains
-targets on both sides. Before this dispatch existed, a hard ``from fastmcp import
+Every ``fastmcp`` brings the SDK with it, and its major decides which: every
+3.x release requires ``mcp<2``, every 4.x release ``mcp>=2,<3``. That is why the
+auditor cannot pin either one: three of its scripts run INSIDE the target's
+environment, and the portfolio contains targets on both sides. It is also why
+the dispatch reads the server object and not the imports: beside fastmcp 4,
+both clients import. Before this dispatch existed, a hard ``from fastmcp import
 Client`` made the schema gate, the promptfoo provider and the recall canary
 unrunnable against every target that had migrated to the 2.x SDK.
 
@@ -55,6 +57,10 @@ def _load_private(path: Path, name: str) -> types.ModuleType:
 # mypy allows reading an unknown attribute of a `ModuleType` but not writing one.
 gs: Any = _load_private(
     REPO / "schemas" / "generate_schemas.py", "_generate_schemas_under_test"
+)
+# The promptfoo provider carries the same dispatch and the same error message.
+ct: Any = _load_private(
+    REPO / "promptfoo" / "providers" / "call_tool.py", "_call_tool_under_test"
 )
 
 
@@ -118,21 +124,31 @@ class DispatchOrderTest(unittest.TestCase):
             self._order(_server_from("something.else", "Server")), ["sdk", "fastmcp"]
         )
 
-    def test_the_failure_names_both_projects_and_why_they_conflict(self) -> None:
+    def test_the_failure_names_both_projects_and_which_sdk_each_fastmcp_needs(
+        self,
+    ) -> None:
         def boom(_s: object) -> str:
             raise ImportError("nope")
 
-        saved = (gs._sdk_client, gs._fastmcp_client)
-        gs._sdk_client, gs._fastmcp_client = boom, boom
-        try:
-            with self.assertRaises(RuntimeError) as cm:
-                gs.in_memory_client(_server_from("mcp.server.mcpserver", "MCPServer"))
-        finally:
-            gs._sdk_client, gs._fastmcp_client = saved
-        msg = str(cm.exception)
-        self.assertIn("mcp>=2", msg)
-        self.assertIn("fastmcp", msg)
-        self.assertIn("cannot be installed together", msg)
+        for label, module in (("generate_schemas", gs), ("call_tool", ct)):
+            with self.subTest(module=label):
+                saved = (module._sdk_client, module._fastmcp_client)
+                module._sdk_client, module._fastmcp_client = boom, boom
+                try:
+                    with self.assertRaises(RuntimeError) as cm:
+                        module.in_memory_client(
+                            _server_from("mcp.server.mcpserver", "MCPServer")
+                        )
+                finally:
+                    module._sdk_client, module._fastmcp_client = saved
+                msg = str(cm.exception)
+                self.assertIn("mcp>=2", msg)
+                self.assertIn("fastmcp", msg)
+                # Both said "cannot be installed together" until fastmcp 4 ran
+                # on the SDK 2.x. The pairing is what a reader has to fix.
+                self.assertIn("fastmcp 3.x needs `mcp<2`", msg)
+                self.assertIn("fastmcp 4.x `mcp>=2`", msg)
+                self.assertNotIn("cannot be installed together", msg)
 
 
 class ResultShapeTest(unittest.TestCase):

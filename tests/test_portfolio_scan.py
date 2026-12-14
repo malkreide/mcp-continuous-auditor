@@ -305,7 +305,7 @@ class MigrationPredicateTest(unittest.TestCase):
     major; `sdk_upper_bound` answers whether that answer can change without
     anybody editing the repository; `sdk_flavour` answers WHOSE major it is —
     `mcp>=2` and `fastmcp>=2` both report `2` and are not the same statement,
-    because the two are different projects that cannot share an environment.
+    because the two are different projects.
     One cell cannot carry three facts honestly.
     """
 
@@ -375,6 +375,10 @@ class MigrationPredicateTest(unittest.TestCase):
         self.assertEqual(cell.value, "fastmcp")
         self.assertIn("fastmcp 4.0", cell.detail)
         self.assertIn("mcp<2.0", cell.detail)
+        # fastmcp 4 runs on the SDK 2.x, so the risk is being carried across
+        # both majors at once, not being locked out of the SDK's.
+        self.assertIn("mcp>=2", cell.detail)
+        self.assertNotIn("without leaving fastmcp behind", cell.detail)
 
     def test_the_flavour_column_distinguishes_what_sdk_major_cannot(self) -> None:
         # The point of the predicate in one assertion: same major, different SDK.
