@@ -29,10 +29,11 @@ Covers:
   report reads as **unknown**, never as clean — the same refusal as the test
   count.
 - `test_sdk_dispatch.py` — which "FastMCP" a given server belongs to. Two
-  different projects carry the name and cannot share an environment (`fastmcp`
-  still requires `mcp` 1.x), so the three scripts that run inside a target's
-  environment — the schema gate, the promptfoo provider, the recall canary —
-  cannot pin either and dispatch on the server object's own module instead.
+  different projects carry the name, and every `fastmcp` brings the SDK it
+  needs (3.x on 1.x, 4.x on 2.x), so the three scripts that run inside a
+  target's environment — the schema gate, the promptfoo provider, the recall
+  canary — cannot pin either and dispatch on the server object's own module
+  instead.
   These tests pin the *choosing*, with fake objects and no SDK installed at all,
   including that an old-named `mcp.server.fastmcp.FastMCP` is sent down the SDK
   branch and not the standalone one. A structural test asserts each call site

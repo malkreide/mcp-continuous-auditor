@@ -403,9 +403,9 @@ def scan_artifact() -> dict[str, str]:
     version does, and no source-level check can see it.
 
     ``LATEST_PROTOCOL_VERSION`` is read from whichever SDK is importable. Two
-    different projects are called FastMCP and cannot share an environment (see
-    ``promptfoo/providers/call_tool.py``), so both are tried and neither is
-    required.
+    different projects are called FastMCP, and which of them a target holds
+    differs from target to target (see ``promptfoo/providers/call_tool.py``), so
+    both are tried and neither is required.
     """
     out: dict[str, str] = {}
     try:

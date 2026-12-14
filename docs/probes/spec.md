@@ -235,8 +235,8 @@ Two predicates in `scripts/portfolio_scan.py` answer the fleet-wide half:
   pins `mcp<2.0`, so an unbounded server can be moved onto an incompatible line by
   an unrelated `uv sync` while nothing in its own repository changes.
 * **`sdk_flavour`** — the official `mcp` SDK or the standalone `fastmcp` package.
-  Two different projects that cannot share an environment, and `sdk_major` reports
-  `2` for both, which is not the same statement.
+  Two different projects, and `sdk_major` reports `2` for both, which is not the
+  same statement.
 
 Neither is in the default predicate set: adding one there changes the verdict of
 every existing targets file without anybody editing it. Both report **every**

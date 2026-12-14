@@ -9,8 +9,9 @@ a tool that returns structured data, its text for one that does not — and, as
 payload "is not forwarded" reads that list, not the wording of the output.
 
 Which in-memory client that is depends on the target — see ``in_memory_client``
-below. Two different projects are called FastMCP and they cannot share an
-environment, so this file asks the server object rather than pinning either.
+below. Two different projects are called FastMCP, and every `fastmcp` brings
+the SDK it needs (3.x on 1.x, 4.x on 2.x), so this file asks the server object
+rather than pinning either.
 
 promptfoo calls ``call_api(prompt, options, context)``; it reads these vars:
 
@@ -199,19 +200,21 @@ def _resource_to_json(result: Any) -> str:
 
 
 # --------------------------------------------------------------------------
-# TWO DIFFERENT THINGS ARE CALLED FASTMCP, and they cannot share an environment.
+# TWO DIFFERENT THINGS ARE CALLED FASTMCP.
 #
 #   (a) `mcp` — the OFFICIAL SDK. Server class `mcp.server.mcpserver.MCPServer`
 #       (renamed from `mcp.server.fastmcp.FastMCP` in the 2.0 break, which
-#       removed the old module with no shim). Client: `mcp.client.client.Client`.
-#   (b) `fastmcp` — a SEPARATE PyPI project on its own major line (3.x while the
-#       SDK is at 2.x). `fastmcp.FastMCP` driven by `fastmcp.Client`. Still
-#       current, still correct, NOT the thing that was renamed.
+#       removed the old module with no shim). Client: `mcp.client.client.Client`,
+#       which 1.x does not ship.
+#   (b) `fastmcp` — a SEPARATE PyPI project on its own major line.
+#       `fastmcp.FastMCP` driven by `fastmcp.Client`. Still current, still
+#       correct, NOT the thing that was renamed.
 #
-# `fastmcp` still requires `mcp` 1.x, so alongside `mcp` 2.x even `import
-# fastmcp` raises. This provider runs INSIDE the target's environment, so a hard
-# import of either one makes it unrunnable against half the portfolio — which is
-# what the previous `from fastmcp import Client` did to every migrated target.
+# Every `fastmcp` brings the SDK with it: every 3.x release requires `mcp<2`,
+# every 4.x release `mcp>=2,<3`, and pip refuses the other pairings. This
+# provider runs INSIDE the target's environment, so a hard import of either
+# client makes it unrunnable against half the portfolio — which is what the
+# previous `from fastmcp import Client` did to every migrated target.
 # --------------------------------------------------------------------------
 
 
@@ -249,7 +252,8 @@ def in_memory_client(server: Any) -> Any:
         "no in-memory client available for a server of type "
         f"{type(server).__module__}.{type(server).__name__}. Tried the official "
         "SDK (`mcp>=2`) and the standalone `fastmcp` package — different "
-        "projects, cannot be installed together. Details: " + "; ".join(problems)
+        "projects; fastmcp 3.x needs `mcp<2`, fastmcp 4.x `mcp>=2`. Details: "
+        + "; ".join(problems)
     )
 
 

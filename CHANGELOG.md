@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — eleven more files no longer say fastmcp and the SDK cannot share an environment
+
+The entry below fixed the smoke fixture and left the same claim standing in
+eleven files: code comments, two runtime error messages, a finding of
+`portfolio_scan`, the `fastmcp-testing` skill, documentation, and a test that
+asserted the claim. Each place was read on its own; no search-and-replace.
+
+* **What is true, measured:**
+  * Every `fastmcp` brings the SDK with it. On PyPI, every 3.x release requires
+    `mcp<2` and every 4.x release `mcp>=2,<3`.
+  * pip 26.2.2 refuses fastmcp 3.4.15 with mcp 2.3.0, and fastmcp 4.2.9 with
+    mcp 1.27.0 (`ResolutionImpossible`).
+  * The SDK's in-memory client, `mcp/client/client.py`, is in the mcp 2.3.0
+    wheel and not in 1.27.0. `mcp/server/fastmcp/` is the other way round.
+* **The quoted `ImportError: cannot import name 'McpError'` is gone.** It did
+  not reproduce. An uncapped fastmcp 2.14.1 next to mcp 2.3.0 fails on a
+  missing `pydantic_settings`. A fastmcp 3.4.15 forced next to mcp 2.3.0
+  imports. The comments now say what does reproduce: pip refuses the pairing.
+* **The two runtime messages** of `in_memory_client`, in
+  `schemas/generate_schemas.py` and `promptfoo/providers/call_tool.py`, said
+  the two projects "cannot be installed together". They now say which SDK each
+  fastmcp needs. `tests/test_sdk_dispatch.py` asserted the old wording; it now
+  asserts the pairing, and the absence of the old wording, for both files. It
+  held only the first file before.
+* **The `sdk_flavour` finding of `scripts/portfolio_scan.py`** said an
+  unbounded fastmcp target could not reach the SDK 2.x "without leaving fastmcp
+  behind". fastmcp 4 runs on the SDK 2.x, so the risk is the opposite: the
+  next unrelated install can carry the target across both majors at once. The
+  advice to pin the major stays. `tests/test_portfolio_scan.py` now asserts
+  that the finding names `mcp>=2` and no longer the old conclusion.
+* **The skill** told an agent that `import fastmcp` fails next to `mcp` 2.x.
+  Beside fastmcp 4 both imports work, so it now says that an import that
+  succeeds does not tell the two projects apart, and that `pyproject.toml`
+  does.
+* The design these comments justify stands: the auditor still cannot pin
+  either SDK and still dispatches on the server object's module. Beside
+  fastmcp 4 that is the only signal left, since both clients import.
+
 ### Fixed — the smoke fixture no longer says fastmcp cannot sit next to mcp 2.x
 
 `tests/fixtures/smoke_server.py` said that `fastmcp` still requires `mcp` 1.x

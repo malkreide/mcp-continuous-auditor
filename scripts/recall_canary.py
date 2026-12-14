@@ -111,12 +111,12 @@ def _tool_payload(result: Any) -> Any:
     return content
 
 
-# TWO DIFFERENT THINGS ARE CALLED FASTMCP and they cannot share an environment:
-# (a) the official `mcp` SDK, whose 2.x server class is
-# `mcp.server.mcpserver.MCPServer` (renamed from `mcp.server.fastmcp.FastMCP`)
-# and whose client is `mcp.client.client.Client`; and (b) the separate PyPI
-# project `fastmcp`, whose `fastmcp.Client` is still correct and was NOT renamed.
-# `fastmcp` still needs `mcp` 1.x, so a hard import of either makes this canary
+# TWO DIFFERENT THINGS ARE CALLED FASTMCP: (a) the official `mcp` SDK, whose
+# 2.x server class is `mcp.server.mcpserver.MCPServer` (renamed from
+# `mcp.server.fastmcp.FastMCP`) and whose client is `mcp.client.client.Client`;
+# and (b) the separate PyPI project `fastmcp`, whose `fastmcp.Client` is still
+# correct and was NOT renamed. Every `fastmcp` brings the SDK it needs (3.x on
+# 1.x, 4.x on 2.x), so a hard import of either client makes this canary
 # unrunnable against half the portfolio. Dispatch on the server object's module —
 # see schemas/generate_schemas.py for the long version.
 
