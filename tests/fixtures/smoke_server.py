@@ -18,7 +18,7 @@ Import path follows the ``MCP_SERVER_IMPORT`` convention: ``smoke_server:mcp``.
 
 WHICH "FASTMCP" THIS IS — deliberately (b), and deliberately left that way
 ----------------------------------------------------------------------------
-Two different projects carry the name, and they cannot share an environment:
+Two different projects carry the name:
 
   (a) ``mcp`` — the official SDK. Its server class is
       ``mcp.server.mcpserver.MCPServer``, RENAMED from ``mcp.server.fastmcp.FastMCP``
@@ -27,13 +27,22 @@ Two different projects carry the name, and they cannot share an environment:
       the import below is. ``from fastmcp import FastMCP`` is still correct here
       and must NOT be rewritten to ``MCPServer``.
 
-``fastmcp`` still requires ``mcp`` 1.x, so it cannot be installed next to
-``mcp`` 2.x. This fixture therefore exercises the (b) branch of the tooling's
-in-memory client dispatch — which is a real branch: the portfolio contains
-servers on both. It does NOT stand in for a 2.x target, and a green run here is
-not evidence that the (a) path works. See ``schemas/generate_schemas.py``'s
-``in_memory_client`` for the dispatch, and the target repos' own ``pyproject.toml``
-for which side any given server is on.
+Whether the two share an environment depends on fastmcp's major line, not on
+the name. From PyPI's metadata, on 14 December 2026: every fastmcp 3.x release
+requires ``mcp<2``; every 4.x release, from 4.0.0, requires ``mcp>=2,<3``. The
+test lock (``requirements-test.txt``) holds a fastmcp 4.x with an mcp 2.x, so
+here the two do share one, and the SDK's client imports beside this server.
+``tests/test_sdk_dispatch.py`` holds that sentence to the lock.
+
+This fixture exercises the (b) branch of the tooling's in-memory client
+dispatch all the same. The dispatch goes by the server object's own module
+(``fastmcp.server.server`` here), not by what is importable, so this server gets
+``fastmcp.Client`` with the SDK installed next to it. The (b) branch is a real
+one: the portfolio contains servers on both. This fixture does NOT stand in for
+a server built on ``MCPServer``. No fixture of this suite is, so nothing here
+drives the (a) path end to end, and a green run is not evidence that it works.
+See ``schemas/generate_schemas.py``'s ``in_memory_client`` for the dispatch, and
+the target repos' own ``pyproject.toml`` for which side any given server is on.
 """
 
 from __future__ import annotations

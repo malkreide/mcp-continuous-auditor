@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — the smoke fixture no longer says fastmcp cannot sit next to mcp 2.x
+
+`tests/fixtures/smoke_server.py` said that `fastmcp` still requires `mcp` 1.x
+and cannot be installed next to `mcp` 2.x, and gave that as the reason it
+exercises the `fastmcp` branch of the in-memory client dispatch. Since the test
+lock, it runs with fastmcp 4.2.9 and mcp 2.3.0 in one environment.
+
+* **Measured on PyPI's metadata, all 135 releases:** every fastmcp 3.x
+  release requires `mcp<2`. Every 4.x release, from 4.0.0 on 31 August 2026,
+  requires `mcp>=2,<3`, through `fastmcp-slim[client,server]`. fastmcp 3.4.15
+  came out on 12 December 2026, so both lines are alive. The docstring now says
+  which line needs which. It says nothing about 2.x: 14 older releases, such
+  as 2.10.0 to 2.11.2, name no upper bound for `mcp`.
+* **The conclusion stands, for the reason that holds:** the dispatch goes by
+  the server object's module. Measured in the locked environment, on Python
+  3.11 and 3.13: the fixture's server comes from `fastmcp.server.server` and
+  gets `fastmcp.client.client.Client`, while the SDK's `mcp.client.client` and
+  `mcp.server.mcpserver` import beside it, and `mcp.server.fastmcp` does not.
+* **What a green run does not show stays in:** no fixture of the suite is built
+  on `MCPServer`, so nothing drives the SDK path end to end.
+* **The new sentence is held to the lock.** It names major lines, not
+  versions: "a fastmcp 4.x with an mcp 2.x". A test in
+  `tests/test_sdk_dispatch.py` reads both majors from `requirements-test.txt`
+  and fails when the lock moves to another one, so the sentence moves with it.
+
+Not covered: the same claim stands in eleven more files, among them the code
+comments of `schemas/generate_schemas.py`, `promptfoo/providers/call_tool.py`
+and `scripts/recall_canary.py`, `skills/fastmcp-testing/SKILL.md`, and the
+`RuntimeError` of `in_memory_client` ("cannot be installed together"), which
+`tests/test_sdk_dispatch.py` asserts. For a target on fastmcp 3.x the claim is
+still true, so each place needs its own reading; that is a task of its own.
+
 ### Added — a weekly run says when fastmcp or httpx have released past the test lock
 
 `requirements-test.txt` holds fastmcp, httpx and their tree at the versions of
