@@ -11,6 +11,14 @@ Behaviours via ``SHIPPED_FIXTURE_MODE``:
   ``needsargs`` every tool declares a required parameter, so there is nothing
                the probe may call blind.
 
+``SHIPPED_FIXTURE_PAGES`` makes ``tools/list`` page, one tool per page, over
+``search``, ``health`` and ``record_count`` in that order. The tool that needs
+arguments comes first, so a reader that stops at the first page finds nothing
+it may call blind, and never sees ``record_count``:
+
+  ``ok``       a cursor per page until the last;
+  ``error``    the first page names a cursor, and asking for it is an error.
+
 Like ``boot_stdio_ok.py`` it exits on stdin EOF and delays the ``tools/call``
 answer, so a probe that closes stdin after writing measures a failure that is
 not there. That is the trap being made reproducible, not incidental.
@@ -25,6 +33,7 @@ import time
 from typing import Any
 
 MODE = os.environ.get("SHIPPED_FIXTURE_MODE", "ok")
+PAGES = os.environ.get("SHIPPED_FIXTURE_PAGES", "")
 
 TOOLS_FREE = [
     {
@@ -56,6 +65,23 @@ def send(msg: dict[str, Any]) -> None:
     sys.stdout.flush()
 
 
+def tools_page(params: dict[str, Any]) -> dict[str, Any]:
+    """One `tools/list` answer: a result, or an error under the key "error"."""
+    if not PAGES:
+        return {
+            "result": {"tools": TOOLS_REQUIRED if MODE == "needsargs" else TOOLS_FREE}
+        }
+    paged = TOOLS_REQUIRED + TOOLS_FREE
+    cursor = params.get("cursor")
+    if cursor is not None and PAGES == "error":
+        return {"error": {"code": -32602, "message": f"unknown cursor {cursor!r}"}}
+    start = int(cursor) if cursor is not None else 0
+    result: dict[str, Any] = {"tools": paged[start : start + 1]}
+    if start + 1 < len(paged):
+        result["nextCursor"] = str(start + 1)
+    return {"result": result}
+
+
 def main() -> int:
     for line in sys.stdin:  # EOF on stdin ends the process
         line = line.strip()
@@ -79,8 +105,7 @@ def main() -> int:
                 }
             )
         elif method == "tools/list":
-            tools = TOOLS_REQUIRED if MODE == "needsargs" else TOOLS_FREE
-            send({"jsonrpc": "2.0", "id": ident, "result": {"tools": tools}})
+            send({"jsonrpc": "2.0", "id": ident, **tools_page(msg.get("params") or {})})
         elif method == "tools/call":
             # The delay is the point: a tool call is the most network-bound thing
             # a server does, so this is where closing stdin early hurts most.

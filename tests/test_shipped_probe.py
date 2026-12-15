@@ -671,6 +671,81 @@ class ProbeWiringTest(unittest.TestCase):
         self.assertEqual(r.tool_call.status, "skipped")
         self.assertEqual(r.findings, [])  # not a defect, just not exercisable
 
+    # -- tools/list in pages, through the probe end to end ---------------------
+    # Until this change the probe read the first page of tools/list and chose
+    # the tool to call from it. Against a server that pages, a tool on a later
+    # page was "not in tools/list", and its answer was thrown away.
+
+    def _probe_paged(self, mode: str, pages: str, tool: str = "") -> sp.Report:
+        """The probe against the real stdio fixture; only the install and the
+        index are stubbed, the conversation is not."""
+        env = dict(os.environ, SHIPPED_FIXTURE_MODE=mode, SHIPPED_FIXTURE_PAGES=pages)
+
+        def speaker(
+            _argv: list[str],
+            timeout: float,
+            _cwd: Path,
+            tool: str = "",
+            tool_args: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
+            return sp.speak_mcp(
+                [sys.executable, str(SERVER)],
+                timeout=25,
+                cwd=FIXTURES,
+                tool=tool,
+                tool_args=tool_args,
+                env=env,
+            )
+
+        original = sp._get
+        sp._get = self._serve_index(("0.6.0", "ok", ""))
+        try:
+            return sp.probe(
+                "demo-mcp",
+                self.target,
+                tool=tool,
+                installer=lambda *a, **k: sp.Installed(
+                    True, version="0.6.0", entrypoint="/venv/bin/demo-mcp"
+                ),
+                speaker=speaker,
+            )
+        finally:
+            sp._get = original
+
+    def test_an_empty_answer_from_a_tool_on_a_later_page_is_a_finding(self) -> None:
+        # The incident's shape, on the third page. The first-page reader called
+        # the tool, got nothing back, and reported the call as skipped.
+        r = self._probe_paged("empty", "ok", tool="record_count")
+        self.assertEqual(codes(r.findings), ["TOOL_EMPTY"])
+        self.assertEqual(r.tool_call.name, "record_count")
+        self.assertEqual(r.tools, 3)
+
+    def test_a_blind_pick_reaches_past_the_first_page(self) -> None:
+        # The first page holds only a tool that needs arguments.
+        r = self._probe_paged("ok", "ok")
+        self.assertEqual(r.findings, [], msg=str([f.as_dict() for f in r.findings]))
+        self.assertEqual((r.tool_call.name, r.tool_call.status), ("health", "ok"))
+
+    def test_a_listing_that_breaks_off_is_not_a_failure_to_run(self) -> None:
+        # The entrypoint started and answered tools/list. A later page failing
+        # leaves the count unknown; it is no DOES_NOT_RUN.
+        r = self._probe_paged("ok", "error")
+        self.assertNotIn("DOES_NOT_RUN", codes(r.findings))
+        self.assertEqual(r.findings, [], msg=str([f.as_dict() for f in r.findings]))
+        self.assertIsNone(r.tools)
+        self.assertIn("-32602", r.tools_unknown_because)
+        self.assertEqual(r.tool_call.status, "skipped")
+        self.assertIn("broke off", r.tool_call.detail)
+        self.assertIn("- tools listed:             ? (page 2 ", sp.render(r))
+        report = r.as_dict()
+        self.assertEqual(report["schema"], 5)
+        self.assertEqual(report["tools_unknown_because"], r.tools_unknown_because)
+
+    def test_a_count_that_is_known_renders_as_before(self) -> None:
+        r = self._probe_paged("ok", "ok")
+        self.assertEqual(r.tools_unknown_because, "")
+        self.assertIn("- tools listed:             3\n", sp.render(r))
+
     @unittest.skipUnless(shutil.which("git"), "git missing")
     def test_the_latest_tag_is_used_not_the_oldest(self) -> None:
         # `release_tags` sorts NEWEST FIRST. Taking [-1] compares the
@@ -717,9 +792,12 @@ class ProbeWiringTest(unittest.TestCase):
 
 
 class SpeakMcpTest(unittest.TestCase):
-    def _speak(self, mode: str, tool: str = "health", **kw: Any) -> dict[str, Any]:
+    def _speak(
+        self, mode: str, tool: str = "health", pages: str = "", **kw: Any
+    ) -> dict[str, Any]:
         env = dict(os.environ)
         env["SHIPPED_FIXTURE_MODE"] = mode
+        env["SHIPPED_FIXTURE_PAGES"] = pages
         return sp.speak_mcp(
             [sys.executable, str(SERVER)],
             timeout=25,
@@ -770,6 +848,28 @@ class SpeakMcpTest(unittest.TestCase):
         name, why = sp.pick_tool(got["tools"])
         self.assertEqual(name, "")
         self.assertIn("--tool", why)
+
+    def test_every_page_of_tools_list_is_read(self) -> None:
+        got = self._speak("ok", tool="", pages="ok")
+        self.assertEqual(got["error"], "")
+        self.assertEqual(
+            [t["name"] for t in got["tools"]], ["search", "health", "record_count"]
+        )
+        self.assertEqual(got["tool_pages"], 3)
+        self.assertEqual(got["tools_unknown_because"], "")
+
+    def test_a_named_tool_on_a_later_page_is_listed_and_called(self) -> None:
+        got = self._speak("ok", tool="record_count", pages="ok")
+        self.assertEqual(
+            sp.pick_tool(got["tools"], "record_count"), ("record_count", "")
+        )
+        self.assertEqual(sp.classify_tool_result(got["call"]).status, "ok")
+
+    def test_a_listing_that_breaks_off_keeps_the_pages_it_read(self) -> None:
+        got = self._speak("ok", tool="", pages="error")
+        self.assertEqual(got["error"], "")
+        self.assertEqual([t["name"] for t in got["tools"]], ["search"])
+        self.assertIn("page 2 returned a JSON-RPC error", got["tools_unknown_because"])
 
 
 class CliTest(unittest.TestCase):
