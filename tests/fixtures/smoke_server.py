@@ -9,6 +9,10 @@ repo at all. This tiny server closes that gap without any network:
 
   * ``health`` and ``record_count`` declare return type hints, so FastMCP derives
     an output schema for each — the drift detector then has something to check.
+  * ``echo`` declares none, so it has no output schema: the tool lists
+    ``output_schema`` as None. The drift detector must pin nothing for it, and
+    must not ask fastmcp 4's deprecated ``outputSchema`` alias instead. Its
+    result has no structured part either, so the provider returns its text.
   * ``record_count`` performs a single ``httpx`` GET, so the provider's fixture
     replay (``httpx.AsyncClient.request`` mocked against ``tests/smoke_fixtures/``)
     is driven exactly as it is for the real tools.
@@ -58,8 +62,9 @@ UPSTREAM = "https://smoke.invalid/api/records"
 HTTP_TIMEOUT = 5.0
 
 # mypy.ini skips FastMCP (`follow_imports = skip`), so to mypy its decorators
-# are untyped. The three ignores below are that, and nothing else: were FastMCP
-# ever followed, `warn_unused_ignores` would name each one as stale.
+# are untyped. The four `untyped-decorator` ignores below are that, and nothing
+# else: were FastMCP ever followed, `warn_unused_ignores` would name each one as
+# stale. The `no-untyped-def` on `echo` is that tool's point.
 
 
 @mcp.tool  # type: ignore[untyped-decorator]
@@ -76,6 +81,12 @@ async def record_count() -> dict[str, int]:
         resp.raise_for_status()
         payload = resp.json()
     return {"count": len(payload.get("result", []))}
+
+
+@mcp.tool  # type: ignore[untyped-decorator]
+async def echo(text: str):  # type: ignore[no-untyped-def]
+    """No return type on purpose — the tool without an output schema."""
+    return text
 
 
 @mcp.resource("smoke://info")  # type: ignore[untyped-decorator]

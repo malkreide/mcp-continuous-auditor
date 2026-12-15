@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — the smoke fixture has a tool without an output schema
+
+The entry below left one case to the unit tests: a tool that declares no
+output schema. `tests/fixtures/smoke_server.py` had only `health` and
+`record_count`, both with a return type. So the smoke test never drove the
+schema gate's None branch on real objects. It never drove the provider's text
+path either: every tool it called returned a dict.
+
+* **`echo`** is new in the fixture: it takes `text: str` and declares no
+  return type.
+* **Measured**, under fastmcp 4.2.9 and under 3.4.15: a tool lists no output
+  schema with no annotation, with `-> Any`, with `-> None`, and with
+  `output_schema=None`. With `-> str` it does list one, because fastmcp wraps
+  the string as `{"result": …}`. The fixture takes the literal case, no
+  annotation. mypy strict accepts that with a `no-untyped-def` ignore on its
+  line, and the fixture's comment says why.
+* **`tests/test_smoke_target.py`** now checks:
+  * the schema gate pins nothing for `echo`;
+  * the alias-counting test needs a listed tool whose `output_schema` is
+    None. It runs the gate over it, calls `echo` with an argument, and still
+    counts zero reads;
+  * a new test calls `echo` and gets the bare text back, as the provider's
+    docstring promises for a tool without structured data;
+  * the listing test names three tools.
+* **Mutations**, run against the smoke test on its own:
+  * Four mutations failed the new test and passed the old one:
+    * the new read order joined with `or` in `generate_schemas.py`, the
+      mutation the entry below left to the unit tests;
+    * the gate keeping a tool's None schema;
+    * the provider no longer preferring the text block;
+    * the provider returning text as a JSON string.
+  * A fifth mutation gives `echo` a return type. The new test catches it,
+    so the fixture cannot lose the case without notice.
+
 ### Fixed — the schema gate and the provider no longer read a schema under its deprecated name
 
 `promptfoo/providers/call_tool.py` read a tool's input schema as `inputSchema`
