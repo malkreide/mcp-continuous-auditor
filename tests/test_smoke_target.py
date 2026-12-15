@@ -60,6 +60,9 @@ class SmokeTargetTest(unittest.TestCase):
         self.assertIn("health", schemas)
         self.assertIn("record_count", schemas)
         self.assertIsInstance(schemas["health"], dict)
+        # A tool without one gets nothing pinned: no empty schema, and no None
+        # that would be written out as `null`.
+        self.assertNotIn("echo", schemas)
 
     def test_provider_replays_fixture_and_returns_is_json(self) -> None:
         import call_tool as ct
@@ -108,6 +111,19 @@ class SmokeTargetTest(unittest.TestCase):
         import call_tool as ct
 
         out = ct.call_api("", {}, {"vars": {"tool": "health"}})
+        self.assertEqual(out["metadata"]["requests"], [], msg=out)
+
+    def test_a_tool_without_structured_output_answers_with_its_text(self) -> None:
+        """The provider promises JSON for a tool that returns structured data
+        and the text for one that does not. `echo` declares no return type, so
+        its result has no structured part: the output is the bare text, not a
+        JSON string of it."""
+        import call_tool as ct
+
+        out = ct.call_api(
+            "", {}, {"vars": {"tool": "echo", "args": '{"text": "grüezi"}'}}
+        )
+        self.assertEqual(out.get("output"), "grüezi", msg=out)
         self.assertEqual(out["metadata"]["requests"], [], msg=out)
 
     def test_arguments_the_tool_does_not_declare_are_refused(self) -> None:
@@ -165,7 +181,7 @@ class SmokeTargetTest(unittest.TestCase):
         out = ct.call_api("", {}, {"vars": {"list": "tools"}})
         listing = json.loads(out["output"])
         self.assertIs(listing["repeat_identical"], True)
-        self.assertEqual(sorted(listing["names"]), ["health", "record_count"])
+        self.assertEqual(sorted(listing["names"]), ["echo", "health", "record_count"])
 
     def test_neither_script_reads_the_deprecated_schema_alias(self) -> None:
         """fastmcp 4 puts `inputSchema` and `outputSchema` back onto the SDK's
@@ -175,11 +191,16 @@ class SmokeTargetTest(unittest.TestCase):
         import call_tool as ct
         import generate_schemas as gs
 
-        async def a_listed_tool() -> object:
+        async def the_listed_tools() -> list[Any]:
             async with gs.in_memory_client(gs._load_server()) as client:  # type: ignore[attr-defined]
-                return gs._tools_of(await client.list_tools())[0]
+                return gs._tools_of(await client.list_tools())
 
-        tool_class = type(asyncio.run(a_listed_tool()))
+        tools = asyncio.run(the_listed_tools())
+        # `echo` declares no return type, so its `output_schema` is None — the
+        # read where asking the alias as well would still draw the warning.
+        # Without such a tool the gate's None branch would not run here.
+        self.assertIn(None, [gs.output_schema_of(t) for t in tools])
+        tool_class = type(tools[0])
         installed = importlib.metadata.version("fastmcp")
         pinned = re.search(
             r"^fastmcp==(\S+)",
@@ -219,16 +240,22 @@ class SmokeTargetTest(unittest.TestCase):
             setattr(tool_class, alias, property(counted))
         try:
             schemas = asyncio.run(gs._collect())
-            out = ct.call_api(
-                "", {}, {"vars": {"tool": "record_count", "fixture": "records"}}
-            )
+            outs = [
+                ct.call_api("", {}, {"vars": calls})
+                for calls in (
+                    {"tool": "record_count", "fixture": "records"},
+                    {"tool": "echo", "args": '{"text": "hi"}'},
+                )
+            ]
         finally:
             for alias, shim in shims.items():
                 setattr(tool_class, alias, shim)
-        # Both scripts did their work — the schemas and the argument check came
-        # from the current names — and neither touched the alias.
+        # Both scripts did their work — the schemas and the argument checks
+        # came from the current names — and neither touched the alias.
         self.assertIn("record_count", schemas)
-        self.assertIn("output", out, msg=out)
+        self.assertNotIn("echo", schemas)
+        for out in outs:
+            self.assertIn("output", out, msg=out)
         self.assertEqual(reads, [])
 
 
