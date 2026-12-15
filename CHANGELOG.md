@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — a named tool the shipped artifact does not list is a finding, not a silent skip
+
+With a tool named (`--tool`; `SHIPPED_TOOL` in the nightly), `shipped_probe.py`
+sends the `tools/call` before it reads the listing, so there is always an
+answer. When the tool was not in `tools/list`, the probe threw that answer away
+and recorded the call as `skipped`, with no finding. A nightly whose named tool
+had been renamed or dropped in a release stopped calling anything and stayed
+green, every night.
+
+* **Measured first:** fastmcp 4.2.9, fastmcp 3.4.15 and the SDK's `MCPServer`
+  all answer a tool they do not have the same way. The answer is a result with
+  `isError` and the text "Unknown tool: …", not a JSON-RPC error. Judged as an
+  ordinary call, that would be `TOOL_ERROR`, with a hint to put the target's
+  upstream on the egress allowlist, for a tool that does not exist.
+* **The rule** (`classify_unlisted_call`):
+  * **The tool answers without an error** (`ok`, `empty`, or `blocked` by
+    egress): the tool is there, listed or not. Its answer is judged like any
+    other, so an empty answer is still `TOOL_EMPTY`. The detail notes that the
+    tool is not listed.
+  * **It answers with an error, or not at all, and the listing was complete:**
+    the new status `not-listed` and the finding `TOOL_NOT_LISTED`. The detail
+    gives the server's own words and the tools that are listed (the first ten,
+    then a count). It names both causes: a release that dropped the tool, or an
+    out-of-date tool name given to the probe. It asks the reader to compare
+    with the target's tools before filing against the target.
+  * **The listing broke off:** the tool may be on a page that was never read.
+    The call stays `skipped` with no finding, as the entry below decided for
+    the count. The answer now goes into the detail instead of being dropped.
+* **Decision: `TOOL_NOT_LISTED` is severity `medium`.** Every other artifact
+  finding is `high`. The probe cannot tell a dropped tool from an out-of-date
+  name. Both need a person, and a green run showed neither.
+  * Like every finding, it makes the run exit 2 and the nightly's
+    shipped-artifact gate red.
+  * The nightly report's sentence on that gate now names this cause too.
+* **`tests/fixtures/shipped_stdio_server.py`** now behaves like the measured
+  servers for an unknown tool: it answers with `isError` and "Unknown tool: …".
+  It also has a tool it serves but never lists, `hidden_count`.
+* **Checked:**
+  * Against the probe as it was, 12 of the 13 new tests fail. The one that
+    passes guards that a listed named tool is untouched.
+  * Each of these reversals turned at least one test red:
+    * dropping the unlisted tool's answer again;
+    * an empty answer counted as "not there";
+    * `not-listed` claimed on a listing that broke off;
+    * `high` instead of `medium`;
+    * the ordinary error text, with the allowlist hint;
+    * no finding for `not-listed`;
+    * the fixture answering unknown tools with content.
+  * Against the real servers, the rule gives `not-listed` for an unknown tool
+    and `ok` for `health`, on all three stacks. The fastmcp smoke server got
+    there over two pages.
+
 ### Fixed — the shipped probe chooses its tool from every page of `tools/list`
 
 `scripts/shipped_probe.py` read the first page of `tools/list` from the

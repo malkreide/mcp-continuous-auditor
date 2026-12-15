@@ -276,7 +276,7 @@ class TreeDiff:
 class ToolCall:
     ran: bool = False
     name: str = ""
-    status: str = "skipped"  # ok | error | empty | no-answer | skipped
+    status: str = "skipped"  # ok | error | empty | no-answer | not-listed | skipped
     detail: str = ""
 
     def as_dict(self) -> dict[str, Any]:
@@ -1200,6 +1200,87 @@ def classify_tool_result(payload: Any) -> ToolCall:
     return ToolCall(ran=True, status="ok", detail="returned content")
 
 
+def _server_words(payload: Any) -> str:
+    """What the server answered to a call, in its own words, for a report line."""
+    if not isinstance(payload, dict):
+        return "no answer"
+    if "error" in payload:
+        err = payload.get("error") or {}
+        return f"JSON-RPC error {err.get('code')}: {str(err.get('message'))[:160]}"
+    result = payload.get("result")
+    if isinstance(result, dict):
+        text = " ".join(
+            str(c.get("text", ""))
+            for c in (result.get("content") or [])
+            if isinstance(c, dict)
+        ).strip()
+        if text:
+            return ("isError: " if result.get("isError") else "") + text[:160]
+    return "an answer without text"
+
+
+def _some_names(names: list[str], shown: int = 10) -> str:
+    if not names:
+        return "none"
+    more = f" and {len(names) - shown} more" if len(names) > shown else ""
+    return ", ".join(names[:shown]) + more
+
+
+# A call that shows the tool is there: it answered without an error. `blocked`
+# counts, since the tool ran far enough to be refused its upstream.
+_ANSWERED = ("ok", "empty", "blocked")
+
+
+def classify_unlisted_call(
+    name: str, payload: Any, listed: list[str], broke_off: str = ""
+) -> ToolCall:
+    """The named tool is not in tools/list. What did its call show?
+
+    With a tool named, the call goes out before the listing is read, so there
+    has always been an answer. It used to be thrown away, as "the requested
+    tool is not in tools/list", with no finding: a nightly whose named tool
+    had been renamed or dropped stopped calling anything and stayed green.
+
+    Measured on fastmcp 4.2.9, fastmcp 3.4.15 and the SDK's MCPServer: all
+    three answer a tool they do not have with `isError` and "Unknown tool: …",
+    not with a JSON-RPC error. Judged as an ordinary call, that is TOOL_ERROR,
+    with a hint about the egress allowlist, for a tool that does not exist.
+
+    So the rule: a tool that answers without an error is there, listed or not,
+    and its answer is judged like any other. One that answers with an error,
+    or not at all, is not there, and that is `not-listed`, unless the listing
+    broke off. Then the tool may be on a page never read, and the call is
+    `skipped`, with its answer kept in the detail.
+    """
+    answered = classify_tool_result(payload)
+    answered.name = name
+    if broke_off:
+        where = f"not on the pages of tools/list read before it broke off ({broke_off})"
+    else:
+        where = f"not in tools/list, which lists {len(listed)}: {_some_names(listed)}"
+    if answered.status in _ANSWERED:
+        answered.detail += f"; the tool is {where}, and answered all the same"
+        return answered
+    said = answered.detail if answered.status == "no-answer" else _server_words(payload)
+    if broke_off:
+        return ToolCall(
+            ran=True,
+            name=name,
+            status="skipped",
+            detail=f"the requested tool is {where}; asked anyway, it answered: {said}",
+        )
+    return ToolCall(
+        ran=True,
+        name=name,
+        status="not-listed",
+        detail=f"the installed artifact does not have it: {where}. Asked anyway, "
+        f"it answered: {said}. Either the release dropped the tool, or the name "
+        "this probe was given (--tool; SHIPPED_TOOL in the nightly) is out of "
+        "date. Compare it with the target's own tools before filing this "
+        "against the target",
+    )
+
+
 def pick_tool(tools: list[dict[str, Any]], preferred: str = "") -> tuple[str, str]:
     """Which tool to call, and why not, if none.
 
@@ -1557,6 +1638,13 @@ def build_findings(report: Report) -> list[Finding]:
     elif tc.status == "empty":
         # The incident's own shape: it answered, and it answered with nothing.
         out.append(Finding("TOOL_EMPTY", f"{tc.name}: {tc.detail}"))
+    elif tc.status == "not-listed":
+        # `medium`, not the artifact findings' `high`: the probe cannot tell a
+        # release that dropped the tool from a name it was given that is out of
+        # date. Both want a person, and a green run would show neither.
+        out.append(
+            Finding("TOOL_NOT_LISTED", f"{tc.name}: {tc.detail}", severity="medium")
+        )
     # status == "blocked" raises nothing on purpose — see _EGRESS_MARKERS. It is
     # still in the report, so it is visible rather than swallowed.
     return out
@@ -2027,13 +2115,20 @@ def probe(
         # is no sign that the artifact does not run: it answered tools/list.
         report.tools_unknown_because = str(spoke.get("tools_unknown_because") or "")
         report.tools = None if report.tools_unknown_because else len(tools)
+        names = [str(t.get("name")) for t in tools if isinstance(t, dict)]
         chosen, why = pick_tool(tools, tool)
         if why and report.tools_unknown_because:
             why += (
                 " — among the tools read before tools/list broke off: "
                 + report.tools_unknown_because
             )
-        if not chosen:
+        if tool and tool not in names:
+            # The call went out with the listing; its answer says whether the
+            # tool is there. See classify_unlisted_call.
+            report.tool_call = classify_unlisted_call(
+                tool, spoke.get("call"), names, report.tools_unknown_because
+            )
+        elif not chosen:
             report.tool_call = ToolCall(ran=False, status="skipped", detail=why)
         elif spoke.get("call") is None and chosen != tool:
             # tools/list came back, but the caller did not name a tool, so the

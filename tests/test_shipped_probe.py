@@ -30,7 +30,7 @@ import textwrap
 import unittest
 from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -254,6 +254,82 @@ class PickToolTest(unittest.TestCase):
         )
         self.assertEqual(name, "")
         self.assertIn("--tool", why)
+
+
+def _unknown_tool(name: str) -> dict[str, Any]:
+    """What fastmcp 4.2.9, fastmcp 3.4.15 and the SDK's MCPServer answer to a
+    tool they do not have: a result flagged isError, not a JSON-RPC error."""
+    return {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "result": {
+            "isError": True,
+            "content": [{"type": "text", "text": f"Unknown tool: {name!r}"}],
+        },
+    }
+
+
+def _answer(content: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": 3, "result": {"content": content}}
+
+
+class UnlistedToolTest(unittest.TestCase):
+    """A named tool that tools/list does not show.
+
+    The call went out with the listing, so there was always an answer. It used
+    to be dropped as "not in tools/list", with no finding."""
+
+    LISTED: ClassVar[list[str]] = ["health", "record_count"]
+
+    def test_an_unknown_tool_on_a_complete_list_is_not_listed(self) -> None:
+        tc = sp.classify_unlisted_call("nope", _unknown_tool("nope"), self.LISTED)
+        self.assertEqual((tc.name, tc.status, tc.ran), ("nope", "not-listed", True))
+        self.assertIn("Unknown tool: 'nope'", tc.detail)
+        self.assertIn("lists 2: health, record_count", tc.detail)
+        self.assertIn("SHIPPED_TOOL", tc.detail)
+
+    def test_the_egress_hint_of_an_ordinary_error_is_not_given(self) -> None:
+        # Judged as an ordinary call, "Unknown tool" read as a tool error with a
+        # hint to put the target's upstream on the allowlist. There is no
+        # upstream to a tool that does not exist.
+        self.assertIn("allowlist", sp.classify_tool_result(_unknown_tool("x")).detail)
+        tc = sp.classify_unlisted_call("x", _unknown_tool("x"), self.LISTED)
+        self.assertNotIn("allowlist", tc.detail)
+
+    def test_a_jsonrpc_error_is_not_listed_too(self) -> None:
+        payload = {"id": 3, "error": {"code": -32602, "message": "Unknown tool: x"}}
+        tc = sp.classify_unlisted_call("x", payload, self.LISTED)
+        self.assertEqual(tc.status, "not-listed")
+        self.assertIn("JSON-RPC error -32602: Unknown tool: x", tc.detail)
+
+    def test_no_answer_is_not_listed_too(self) -> None:
+        tc = sp.classify_unlisted_call("x", None, self.LISTED)
+        self.assertEqual(tc.status, "not-listed")
+        self.assertIn("no JSON-RPC object", tc.detail)
+
+    def test_a_tool_that_answers_is_there_listed_or_not(self) -> None:
+        for content, status in (([{"type": "text", "text": "7"}], "ok"), ([], "empty")):
+            with self.subTest(status=status):
+                tc = sp.classify_unlisted_call("hidden", _answer(content), self.LISTED)
+                self.assertEqual((tc.name, tc.status), ("hidden", status))
+                self.assertIn("not in tools/list", tc.detail)
+                self.assertIn("answered all the same", tc.detail)
+
+    def test_a_listing_that_broke_off_claims_nothing(self) -> None:
+        # The tool may be on a page never read. The answer is kept, not judged.
+        tc = sp.classify_unlisted_call(
+            "nope", _unknown_tool("nope"), ["search"], "page 2 failed: x"
+        )
+        self.assertEqual((tc.status, tc.ran), ("skipped", True))
+        self.assertIn("broke off (page 2 failed: x)", tc.detail)
+        self.assertIn("Unknown tool: 'nope'", tc.detail)
+
+    def test_a_long_listing_is_cut_short_in_the_detail(self) -> None:
+        listed = [f"t{i}" for i in range(25)]
+        tc = sp.classify_unlisted_call("x", _unknown_tool("x"), listed)
+        self.assertIn("lists 25: t0, t1", tc.detail)
+        self.assertIn("t9 and 15 more", tc.detail)
+        self.assertNotIn("t10", tc.detail)
 
 
 # ---------------------------------------------------------------------------
@@ -745,6 +821,46 @@ class ProbeWiringTest(unittest.TestCase):
         r = self._probe_paged("ok", "ok")
         self.assertEqual(r.tools_unknown_because, "")
         self.assertIn("- tools listed:             3\n", sp.render(r))
+
+    # -- a named tool that tools/list does not show, end to end ----------------
+
+    def test_a_named_tool_the_artifact_does_not_have_is_a_finding(self) -> None:
+        # It used to be "skipped", and the run stayed green: a nightly whose
+        # SHIPPED_TOOL had been renamed or dropped called nothing, every night.
+        r = self._probe_paged("ok", "", tool="no_such_tool")
+        self.assertEqual(codes(r.findings), ["TOOL_NOT_LISTED"])
+        self.assertEqual(r.findings[0].severity, "medium")
+        self.assertEqual(r.exit_code(), sp.EXIT_FINDINGS)
+        self.assertEqual(r.tool_call.status, "not-listed")
+        self.assertIn("Unknown tool: 'no_such_tool'", r.findings[0].detail)
+
+    def test_a_named_tool_missing_from_every_page_is_a_finding(self) -> None:
+        r = self._probe_paged("ok", "ok", tool="no_such_tool")
+        self.assertEqual(codes(r.findings), ["TOOL_NOT_LISTED"])
+        self.assertIn("lists 3: search, health, record_count", r.tool_call.detail)
+
+    def test_an_unlisted_tool_that_answers_is_judged_like_any_other(self) -> None:
+        r = self._probe_paged("ok", "", tool="hidden_count")
+        self.assertEqual(r.findings, [], msg=str([f.as_dict() for f in r.findings]))
+        self.assertEqual((r.tool_call.name, r.tool_call.status), ("hidden_count", "ok"))
+        self.assertIn("answered all the same", r.tool_call.detail)
+
+    def test_an_empty_answer_from_an_unlisted_tool_is_still_tool_empty(self) -> None:
+        r = self._probe_paged("empty", "", tool="hidden_count")
+        self.assertEqual(codes(r.findings), ["TOOL_EMPTY"])
+
+    def test_a_broken_listing_turns_an_unknown_tool_into_no_finding(self) -> None:
+        # The same decision as for the count: the listing broke off, so whether
+        # the tool is listed is not known, and nothing is claimed.
+        r = self._probe_paged("ok", "error", tool="no_such_tool")
+        self.assertEqual(r.findings, [], msg=str([f.as_dict() for f in r.findings]))
+        self.assertEqual(r.tool_call.status, "skipped")
+        self.assertIn("Unknown tool: 'no_such_tool'", r.tool_call.detail)
+
+    def test_a_listed_named_tool_is_untouched(self) -> None:
+        r = self._probe_paged("error", "", tool="health")
+        self.assertEqual(codes(r.findings), ["TOOL_ERROR"])
+        self.assertNotIn("tools/list", r.tool_call.detail)
 
     @unittest.skipUnless(shutil.which("git"), "git missing")
     def test_the_latest_tag_is_used_not_the_oldest(self) -> None:
