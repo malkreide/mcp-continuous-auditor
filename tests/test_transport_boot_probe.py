@@ -15,7 +15,9 @@ the suite's stdlib-only property intact.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -594,20 +596,48 @@ class ExitContractTest(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
+def _tools_the_smoke_server_lists() -> list[str]:
+    """The smoke server's tools, as its own in-memory client lists them.
+
+    Loaded as a module of its own under a private name: whatever imports
+    ``smoke_server`` by name elsewhere in the suite does not get this copy, and
+    this count does not depend on which test ran first."""
+    spec = importlib.util.spec_from_file_location(
+        "_smoke_server_for_the_count", FIXTURES / "smoke_server.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    async def names() -> list[str]:
+        async with fastmcp.Client(module.mcp) as client:
+            return sorted(tool.name for tool in await client.list_tools())
+
+    return asyncio.run(names())
+
+
 @unittest.skipUnless(
     _HAVE_FASTMCP, "fastmcp not installed (uv run --with fastmcp to enable)"
 )
 class FastMCPBootTest(unittest.TestCase):
     """The stdlib fixtures prove the probe's logic; this proves it against a real
     FastMCP server, so a change in the SDK's startup or transport handling shows up
-    here rather than in a target repo at 03:00."""
+    here rather than in a target repo at 03:00.
+
+    The tool count a transport reports is held to the count the server's own
+    in-memory client lists, not to a number written here: the fixture can gain a
+    tool without this test going stale, and a probe that drops one cannot hide
+    behind a lower bound."""
 
     env: ClassVar[dict[str, str]]
     plan_stdio: ClassVar[tbp.LaunchPlan]
     plan_http: ClassVar[tbp.LaunchPlan]
+    listed: ClassVar[list[str]]
 
     @classmethod
     def setUpClass(cls) -> None:
+        cls.listed = _tools_the_smoke_server_lists()
+        assert cls.listed, "the smoke server lists no tools; there is nothing to count"
         cls.env = _fixture_env(MCP_SERVER_IMPORT="smoke_server:mcp")
         cls.plan_stdio = tbp.LaunchPlan(
             tbp.STDIO, "generic", [sys.executable, "-c", tbp._GENERIC_LAUNCHER]
@@ -621,8 +651,9 @@ class FastMCPBootTest(unittest.TestCase):
     def test_smoke_server_boots_over_stdio(self) -> None:
         res = tbp.probe_stdio(self.plan_stdio, timeout=60, cwd=FIXTURES, env=self.env)
         self.assertTrue(res.ok, msg=res.detail)
-        self.assertIsNotNone(res.tools)
-        self.assertGreaterEqual(res.tools or 0, 2)  # health + record_count
+        self.assertEqual(
+            res.tools, len(self.listed), msg=f"{self.listed}: {res.detail}"
+        )
 
     def test_smoke_server_boots_over_streamable_http(self) -> None:
         # Bound to 0.0.0.0 like a real deployment and probed under a non-loopback
@@ -638,6 +669,10 @@ class FastMCPBootTest(unittest.TestCase):
             env=self.env,
         )
         self.assertTrue(res.ok, msg=res.detail)
+        # The HTTP probe reports the count as well; until now nothing read it.
+        self.assertEqual(
+            res.tools, len(self.listed), msg=f"{self.listed}: {res.detail}"
+        )
 
 
 # ---------------------------------------------------------------------------

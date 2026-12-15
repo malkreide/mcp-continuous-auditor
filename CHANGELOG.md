@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — the FastMCP boot test holds the tool count to what the server lists
+
+`FastMCPBootTest` in `tests/test_transport_boot_probe.py` boots the smoke
+server for real, over stdio and over streamable-http. It checked the stdio
+count as `>= 2`, with the comment "health + record_count". It did not check the
+HTTP count at all, although the probe reports one there too. Since the entry
+below, the fixture has three tools.
+
+* **The expected count now comes from the server itself.** A helper loads
+  `tests/fixtures/smoke_server.py` under a private module name and lists its
+  tools with fastmcp's in-memory client. Both transports must report exactly
+  that many. The fixture can gain a tool without the test going stale. A
+  probe that loses one can no longer hide behind a lower bound.
+* **Measured first:** stdio and HTTP both report 3, as does the in-memory
+  listing, under fastmcp 4.2.9 and under 3.4.15.
+* **What this does and does not add.** Mutations of the probe's own counting
+  were already caught on `main`, by the stdlib fixtures in the same file:
+  counting one tool short, or dropping the HTTP count. The boot test now
+  catches them on its own as well. What only it catches is a real server that
+  pages `tools/list`:
+  * With `list_page_size=2` set on the fixture, the probe reports 2 tools on
+    both transports. The in-memory client follows `nextCursor` and lists 3.
+  * The new test fails. The old one, and every other test in the file and in
+    `test_rebind_probe.py` and `test_smoke_target.py`, stayed green.
+* **Left for its own change:** the probe itself. `_tool_count` in
+  `scripts/transport_boot_probe.py` counts the first page of `tools/list` and
+  ignores `nextCursor`. Against a target that pages, the boot gate reports
+  the first page as the tool count. The fixture does not page, so this test
+  stays green until the probe is fixed. Making the fixture page belongs with
+  that fix.
+
 ### Added — the smoke fixture has a tool without an output schema
 
 The entry below left one case to the unit tests: a tool that declares no
