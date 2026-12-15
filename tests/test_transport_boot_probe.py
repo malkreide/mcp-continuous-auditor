@@ -627,7 +627,8 @@ class FastMCPBootTest(unittest.TestCase):
     The tool count a transport reports is held to the count the server's own
     in-memory client lists, not to a number written here: the fixture can gain a
     tool without this test going stale, and a probe that drops one cannot hide
-    behind a lower bound."""
+    behind a lower bound. The server pages its tools, so the count is held over
+    real fastmcp pages as well."""
 
     env: ClassVar[dict[str, str]]
     plan_stdio: ClassVar[tbp.LaunchPlan]
@@ -654,6 +655,7 @@ class FastMCPBootTest(unittest.TestCase):
         self.assertEqual(
             res.tools, len(self.listed), msg=f"{self.listed}: {res.detail}"
         )
+        self._assert_paged(res)
 
     def test_smoke_server_boots_over_streamable_http(self) -> None:
         # Bound to 0.0.0.0 like a real deployment and probed under a non-loopback
@@ -672,6 +674,17 @@ class FastMCPBootTest(unittest.TestCase):
         # The HTTP probe reports the count as well; until now nothing read it.
         self.assertEqual(
             res.tools, len(self.listed), msg=f"{self.listed}: {res.detail}"
+        )
+        self._assert_paged(res)
+
+    def _assert_paged(self, res: tbp.ProbeResult) -> None:
+        # The smoke server pages its tools (`list_page_size`), so the count above
+        # holds only if the probe followed `nextCursor`. Should the fixture stop
+        # paging, the equality would still pass and prove nothing about it.
+        self.assertGreater(
+            res.evidence.get("tool_pages", 0),
+            1,
+            msg=f"the smoke server no longer pages its tools: {res.detail}",
         )
 
 
@@ -783,6 +796,224 @@ class StatelessCoreTest(unittest.TestCase):
             tbp._initialize_params()["protocolVersion"], tbp._PROTOCOL_VERSION
         )
         self.assertTrue(tbp.DEFAULT_PROTOCOL_VERSION)
+
+
+# ---------------------------------------------------------------------------
+# tools/list in pages — the count is every page, or it is unknown
+# ---------------------------------------------------------------------------
+
+
+def _page(tools: int, cursor: object = None) -> dict[str, Any]:
+    """A `tools/list` result with `tools` tools, naming `cursor` when it is given."""
+    result: dict[str, Any] = {"tools": [{"name": f"t{i}"} for i in range(tools)]}
+    if cursor is not None:
+        result["nextCursor"] = cursor
+    return result
+
+
+class _PagedServer:
+    """A stand-in for `ask`: answers each cursor from a table and keeps what it
+    was asked. An answer is a payload body ("result" or "error"), or a string:
+    the request failed, for that reason."""
+
+    def __init__(self, answers: dict[str, Any]) -> None:
+        self.answers = answers
+        self.asked: list[dict[str, Any]] = []
+
+    def __call__(self, msg: dict[str, Any]) -> tuple[Any, str]:
+        self.asked.append(msg)
+        answer = self.answers[msg["params"]["cursor"]]
+        if isinstance(answer, str):
+            return None, answer
+        return {"jsonrpc": "2.0", "id": msg["id"], **answer}, ""
+
+    def cursors(self) -> list[str]:
+        return [msg["params"]["cursor"] for msg in self.asked]
+
+
+class _EndlessServer:
+    """Every page names a fresh cursor: no repeat to catch, only the ceiling."""
+
+    def __init__(self) -> None:
+        self.asked = 0
+
+    def __call__(self, msg: dict[str, Any]) -> tuple[Any, str]:
+        self.asked += 1
+        return {"id": msg["id"], "result": _page(1, f"c{self.asked}")}, ""
+
+
+class CountToolsTest(unittest.TestCase):
+    """`count_tools` on its own, against a fake `ask`.
+
+    Until this change the probe counted the first `tools/list` page and stopped.
+    Against a server that pages, it reported that page as the server's count."""
+
+    def test_a_single_page_asks_nothing_more(self) -> None:
+        server = _PagedServer({})
+        listed = tbp.count_tools(_page(2), False, server)
+        self.assertEqual((listed.count, listed.pages), (2, 1))
+        self.assertEqual(server.asked, [])
+
+    def test_every_page_is_counted(self) -> None:
+        server = _PagedServer(
+            {"a": {"result": _page(2, "b")}, "b": {"result": _page(1)}}
+        )
+        listed = tbp.count_tools(_page(2, "a"), False, server)
+        self.assertEqual((listed.count, listed.pages), (5, 3))
+        self.assertEqual(server.cursors(), ["a", "b"])
+        self.assertEqual({msg["method"] for msg in server.asked}, {"tools/list"})
+        self.assertEqual(listed.as_text(), "5 tool(s) over 3 pages")
+
+    def test_page_requests_do_not_reuse_the_opening_ids(self) -> None:
+        # 1-3 are the opening calls' ids. A late answer to one of them must not
+        # be taken for a page.
+        server = _PagedServer(
+            {"a": {"result": _page(1, "b")}, "b": {"result": _page(1)}}
+        )
+        tbp.count_tools(_page(1, "a"), False, server)
+        ids = [msg["id"] for msg in server.asked]
+        self.assertEqual(len(set(ids)), len(ids))
+        self.assertFalse(set(ids) & {1, 2, 3})
+
+    def test_a_page_after_a_handshake_carries_only_the_cursor(self) -> None:
+        server = _PagedServer({"a": {"result": _page(1)}})
+        tbp.count_tools(_page(1, "a"), False, server)
+        self.assertEqual(server.asked[0]["params"], {"cursor": "a"})
+
+    def test_a_stateless_page_brings_its_own_protocol_version(self) -> None:
+        # Without a handshake the server knows nothing about the client between
+        # requests: a later page needs `_meta` as much as the first did.
+        server = _PagedServer({"a": {"result": _page(1)}})
+        tbp.count_tools(_page(1, "a"), True, server)
+        params = server.asked[0]["params"]
+        self.assertEqual(params["cursor"], "a")
+        self.assertEqual(params["_meta"], tbp._stateless_params()["_meta"])
+
+    def test_an_empty_or_null_cursor_ends_the_listing(self) -> None:
+        for cursor in ("", None, 7):
+            with self.subTest(cursor=cursor):
+                server = _PagedServer({})
+                first = _page(2)
+                first["nextCursor"] = cursor
+                listed = tbp.count_tools(first, False, server)
+                self.assertEqual((listed.count, listed.pages), (2, 1))
+                self.assertEqual(server.asked, [])
+
+    def test_a_repeated_cursor_is_an_unknown_count_not_a_loop(self) -> None:
+        server = _PagedServer({"a": {"result": _page(1, "a")}})
+        listed = tbp.count_tools(_page(1, "a"), False, server)
+        self.assertIsNone(listed.count)
+        self.assertEqual(server.cursors(), ["a"])
+        self.assertIn("'a' a second time", listed.unknown_because)
+
+    def test_the_page_ceiling_bounds_a_listing_that_never_ends(self) -> None:
+        server = _EndlessServer()
+        listed = tbp.count_tools(_page(1, "c0"), False, server)
+        self.assertIsNone(listed.count)
+        self.assertEqual(listed.pages, tbp.MAX_TOOL_PAGES)
+        self.assertEqual(server.asked, tbp.MAX_TOOL_PAGES - 1)
+        self.assertIn(f"stopped at {tbp.MAX_TOOL_PAGES} pages", listed.unknown_because)
+
+    def test_an_error_page_is_an_unknown_count(self) -> None:
+        server = _PagedServer(
+            {"a": {"error": {"code": -32602, "message": "unknown cursor"}}}
+        )
+        listed = tbp.count_tools(_page(2, "a"), False, server)
+        self.assertIsNone(listed.count)
+        self.assertEqual(listed.pages, 2)
+        self.assertIn("page 2 returned a JSON-RPC error", listed.unknown_because)
+        self.assertIn("-32602", listed.unknown_because)
+
+    def test_a_failed_request_is_an_unknown_count_with_its_reason(self) -> None:
+        server = _PagedServer(
+            {"a": {"result": _page(1, "b")}, "b": "HTTP 400; body: x"}
+        )
+        listed = tbp.count_tools(_page(2, "a"), False, server)
+        self.assertIsNone(listed.count)
+        self.assertEqual(listed.pages, 3)
+        self.assertEqual(listed.unknown_because, "page 3 failed: HTTP 400; body: x")
+        self.assertEqual(
+            listed.as_text(), "? tool(s): page 3 failed: HTTP 400; body: x"
+        )
+
+    def test_a_page_without_a_tool_list_is_an_unknown_count(self) -> None:
+        server = _PagedServer({"a": {"result": {"nextCursor": "b"}}})
+        listed = tbp.count_tools(_page(2, "a"), False, server)
+        self.assertIsNone(listed.count)
+        self.assertIn("page 2 carries no tool list", listed.unknown_because)
+
+    def test_a_first_page_without_a_tool_list_stays_as_it_was(self) -> None:
+        # The probe has always reported this as "?" without comment. Paging
+        # does not change it, and asks nothing on the strength of its cursor.
+        server = _PagedServer({})
+        listed = tbp.count_tools({"nextCursor": "a"}, False, server)
+        self.assertIsNone(listed.count)
+        self.assertEqual(server.asked, [])
+        self.assertEqual(listed.as_text(), "? tool(s)")
+
+
+class ToolPagingOverTheWireTest(unittest.TestCase):
+    """The same, through the probes and the stdlib fixtures. Each paging fixture
+    serves one tool per page and checks what a later page request carries: the
+    session after a handshake, `_meta` without one."""
+
+    def _stdio(self, pages: str) -> tbp.ProbeResult:
+        plan = _plan(tbp.STDIO, [sys.executable, str(FIXTURES / "boot_stdio_ok.py")])
+        return tbp.probe_stdio(
+            plan,
+            timeout=20,
+            cwd=FIXTURES,
+            env=_fixture_env(BOOT_FIXTURE_PAGES=pages, BOOT_FIXTURE_LATENCY="0.05"),
+        )
+
+    def _http(self, fixture: str, mode: str) -> tbp.ProbeResult:
+        plan = _plan(tbp.STREAMABLE_HTTP, [sys.executable, str(FIXTURES / fixture)])
+        return tbp.probe_streamable_http(
+            plan,
+            timeout=20,
+            cwd=FIXTURES,
+            bind_host="127.0.0.1",
+            probe_host="mcp-boot-probe.audit.invalid",
+            paths=["/mcp/"],
+            env=_fixture_env(BOOT_FIXTURE_MODE=mode, BOOT_FIXTURE_PAGES="ok"),
+        )
+
+    def test_stdio_counts_every_page(self) -> None:
+        res = self._stdio("ok")
+        self.assertTrue(res.ok, msg=res.detail)
+        self.assertEqual(res.tools, 2, msg=res.detail)
+        self.assertEqual(res.evidence.get("tool_pages"), 2)
+        self.assertIn("2 tool(s) over 2 pages", res.detail)
+
+    def test_stdio_listing_that_never_ends_leaves_the_count_unknown(self) -> None:
+        # The server came up and answered: the boot passes. The count does not.
+        res = self._stdio("loop")
+        self.assertTrue(res.ok, msg=res.detail)
+        self.assertEqual(res.status, tbp.OK)
+        self.assertIsNone(res.tools)
+        self.assertIn("a second time", res.detail)
+
+    def test_stdio_page_error_leaves_the_count_unknown(self) -> None:
+        res = self._stdio("error")
+        self.assertTrue(res.ok, msg=res.detail)
+        self.assertIsNone(res.tools)
+        self.assertIn("-32602", res.detail)
+        self.assertEqual(res.evidence.get("tool_pages"), 2)
+
+    def test_http_pages_ride_on_the_session(self) -> None:
+        # The fixture answers 400 to a page request without the session id.
+        res = self._http("boot_http_server.py", "ok")
+        self.assertTrue(res.ok, msg=res.detail)
+        self.assertEqual(res.tools, 2, msg=res.detail)
+        self.assertEqual(res.evidence.get("tool_pages"), 2)
+
+    def test_stateless_pages_carry_their_own_meta(self) -> None:
+        # The fixture answers -32602 to a page request without `_meta`.
+        res = self._http("stateless_http_server.py", "stateless")
+        self.assertTrue(res.ok, msg=res.detail)
+        self.assertEqual(res.status, tbp.STATELESS)
+        self.assertEqual(res.tools, 3, msg=res.detail)
+        self.assertEqual(res.evidence.get("tool_pages"), 3)
 
 
 if __name__ == "__main__":

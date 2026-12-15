@@ -21,6 +21,10 @@ Selected by ``BOOT_FIXTURE_MODE``:
                  handshake-free call fails as well. Neither migrated nor healthy,
                  and it must still be reported as a failure.
 
+``BOOT_FIXTURE_PAGES=ok`` makes ``tools/list`` page, one tool per page. Without a
+handshake every request brings its own protocol version in ``params._meta``, a
+later page too, so a page request without it is refused with -32602.
+
 Binds ``HOST``/``PORT`` from the environment, like the other boot fixtures.
 """
 
@@ -33,6 +37,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODE = os.environ.get("BOOT_FIXTURE_MODE", "stateless")
 PATH = os.environ.get("BOOT_FIXTURE_PATH", "/mcp/")
+PAGES = os.environ.get("BOOT_FIXTURE_PAGES", "")
+META_VERSION = "io.modelcontextprotocol/protocolVersion"
 
 TOOLS = [
     {"name": "alpha", "description": "first", "inputSchema": {"type": "object"}},
@@ -41,6 +47,7 @@ TOOLS = [
 ]
 
 METHOD_NOT_FOUND = -32601
+INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 
 
@@ -106,7 +113,20 @@ class Handler(BaseHTTPRequestHandler):
             if MODE in ("broken", "halfway"):
                 self._error(ident, INTERNAL_ERROR, "the tool registry did not load")
                 return
-            self._send(200, {"jsonrpc": "2.0", "id": ident, "result": {"tools": TOOLS}})
+            result: dict[str, object] = {"tools": TOOLS}
+            if PAGES == "ok":
+                params = msg.get("params") or {}
+                cursor = params.get("cursor")
+                if cursor is not None and META_VERSION not in (
+                    params.get("_meta") or {}
+                ):
+                    self._error(ident, INVALID_PARAMS, "no protocol version in _meta")
+                    return
+                start = int(cursor) if cursor is not None else 0
+                result = {"tools": TOOLS[start : start + 1]}
+                if start + 1 < len(TOOLS):
+                    result["nextCursor"] = str(start + 1)
+            self._send(200, {"jsonrpc": "2.0", "id": ident, "result": result})
             return
 
         self._error(ident, METHOD_NOT_FOUND, f"unknown method {method}")
