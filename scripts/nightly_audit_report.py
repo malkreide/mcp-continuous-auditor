@@ -939,7 +939,9 @@ def render_report(s: dict[str, Any]) -> str:
             "process to repair — one to create), or it is behind `main`/the last tag "
             "(the process exists and did not fire; look at the publish WORKFLOW RUN), "
             "or the installed server did not start or answered a tool call with "
-            "nothing. Green CI is not shipped software: the case this gate exists for "
+            "nothing, or it does not have the tool the gate was told to call (a "
+            "dropped tool, or an out-of-date `SHIPPED_TOOL`). Green CI is not "
+            "shipped software: the case this gate exists for "
             "ran green every night while PyPI served a release with three broken "
             "tools. See the Worker's `shipped.log` / `shipped.json` for which."
         )

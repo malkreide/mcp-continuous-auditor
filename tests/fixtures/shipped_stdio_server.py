@@ -19,6 +19,11 @@ it may call blind, and never sees ``record_count``:
   ``ok``       a cursor per page until the last;
   ``error``    the first page names a cursor, and asking for it is an error.
 
+Whatever the mode, the server knows one tool it never lists, ``hidden_count``,
+and answers it like the listed ones. A tool it does not know at all gets what
+fastmcp 4.2.9, fastmcp 3.4.15 and the SDK's MCPServer all answer: ``isError``
+with "Unknown tool: …", not a JSON-RPC error.
+
 Like ``boot_stdio_ok.py`` it exits on stdin EOF and delays the ``tools/call``
 answer, so a probe that closes stdin after writing measures a failure that is
 not there. That is the trap being made reproducible, not incidental.
@@ -58,6 +63,10 @@ TOOLS_REQUIRED = [
         },
     },
 ]
+
+
+HIDDEN = "hidden_count"
+KNOWN = {t["name"] for t in TOOLS_FREE + TOOLS_REQUIRED} | {HIDDEN}
 
 
 def send(msg: dict[str, Any]) -> None:
@@ -110,7 +119,21 @@ def main() -> int:
             # The delay is the point: a tool call is the most network-bound thing
             # a server does, so this is where closing stdin early hurts most.
             time.sleep(0.4)
-            if MODE == "rpcerror":
+            name = (msg.get("params") or {}).get("name")
+            if name not in KNOWN:
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": ident,
+                        "result": {
+                            "isError": True,
+                            "content": [
+                                {"type": "text", "text": f"Unknown tool: {name!r}"}
+                            ],
+                        },
+                    }
+                )
+            elif MODE == "rpcerror":
                 send(
                     {
                         "jsonrpc": "2.0",
