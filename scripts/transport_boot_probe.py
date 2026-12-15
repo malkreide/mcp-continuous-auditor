@@ -20,7 +20,7 @@ did not come up at all under HTTP transport. Two real cases:
 Neither is reachable by importing the module and asserting on it. The only way
 to see them is to boot the thing and talk to it. That is all this script does:
 for every transport the target actually configures, start it, run a real JSON-RPC
-``initialize``, then ``tools/list``, and report what happened.
+``initialize``, then ``tools/list`` (every page of it), and report what happened.
 
 HOW THE TARGET IS STARTED (this is the part that decides whether case 2 is
 visible at all)
@@ -755,6 +755,102 @@ def _tool_count(result: Any) -> int | None:
     return None
 
 
+# A ceiling on follow-up requests, not a guess at real sizes: past it, a server
+# whose cursors never run out would keep the probe asking until its deadline.
+MAX_TOOL_PAGES = 100
+# Request ids for the follow-up pages. Clear of 1-3, which the opening calls
+# use, so a late answer to one of those can never be taken for a page.
+_PAGE_IDS_FROM = 100
+
+
+@dataclass
+class ToolListing:
+    """How many tools the server lists, across every `tools/list` page.
+
+    `count` is None when it is not known. `unknown_because` then says why, unless
+    the first page itself carried no tool list, which the probe has always
+    reported as an unknown count without comment.
+    """
+
+    count: int | None
+    pages: int = 1
+    unknown_because: str = ""
+
+    def as_text(self) -> str:
+        if self.count is None:
+            why = f": {self.unknown_because}" if self.unknown_because else ""
+            return f"? tool(s){why}"
+        over = f" over {self.pages} pages" if self.pages > 1 else ""
+        return f"{self.count} tool(s){over}"
+
+
+def count_tools(
+    first: Any,
+    stateless: bool,
+    ask: Callable[[dict[str, Any]], tuple[Any, str]],
+) -> ToolListing:
+    """Count every tool the server lists, following `nextCursor`.
+
+    `first` is the `result` of the first `tools/list`. While a page names a
+    `nextCursor`, the next page is requested with it as `params.cursor` — beside
+    the stateless `_meta` when the server has no handshake, since there every
+    request brings its own. `ask` sends one request and returns the response
+    payload, or None and why not.
+
+    The probe used to stop at the first page. Against a server that pages its
+    tools (fastmcp's `list_page_size`), it reported that page as the count.
+
+    A page that fails after the first does not fail the boot: the server came up
+    and answered `tools/list`. The count is then unknown, with the reason — a
+    wrong number would be the worse report.
+    """
+    total = _tool_count(first)
+    if total is None:
+        return ToolListing(None)
+    result = first
+    pages = 1
+    seen: set[str] = set()
+    while True:
+        cursor = result.get("nextCursor") if isinstance(result, dict) else None
+        if not isinstance(cursor, str) or not cursor:
+            return ToolListing(total, pages)
+        if cursor in seen:
+            return ToolListing(
+                None,
+                pages,
+                f"page {pages} handed back cursor {cursor!r} a second time, so the "
+                "listing does not end",
+            )
+        if pages >= MAX_TOOL_PAGES:
+            return ToolListing(
+                None,
+                pages,
+                f"page {pages} still names a nextCursor; stopped at {MAX_TOOL_PAGES} pages",
+            )
+        seen.add(cursor)
+        params = (
+            {**_stateless_params(), "cursor": cursor}
+            if stateless
+            else {"cursor": cursor}
+        )
+        payload, err = ask(_rpc("tools/list", _PAGE_IDS_FROM + pages, params))
+        pages += 1
+        if not isinstance(payload, dict):
+            return ToolListing(None, pages, f"page {pages} failed: {err}")
+        if "error" in payload:
+            return ToolListing(
+                None,
+                pages,
+                f"page {pages} returned a JSON-RPC error: "
+                f"{_tail(json.dumps(payload['error']), 200)}",
+            )
+        result = payload.get("result")
+        more = _tool_count(result)
+        if more is None:
+            return ToolListing(None, pages, f"page {pages} carries no tool list")
+        total += more
+
+
 def _terminate(proc: subprocess.Popen[Any]) -> None:
     """Kill the whole process group — a server that forked workers must not be
     left holding the port for the next transport's probe."""
@@ -994,18 +1090,27 @@ def probe_stdio(
                 elapsed_s=time.monotonic() - started,
             )
 
-        count = _tool_count(listing.get("result"))
+        def ask(msg: dict[str, Any]) -> tuple[Any, str]:
+            if not send(msg):
+                return None, f"the target went away; stderr: {_tail(drain_stderr())}"
+            return await_response(msg["id"])
+
+        listed = count_tools(listing.get("result"), stateless, ask)
         opened = "no handshake (stateless core)" if stateless else "initialize"
         return ProbeResult(
             plan.transport,
             plan.mode,
             True,
-            f"{opened} + tools/list OK ({count if count is not None else '?'} tool(s))"
+            f"{opened} + tools/list OK ({listed.as_text()})"
             + (f"; server negotiated {spec}" if spec else ""),
-            tools=count,
+            tools=listed.count,
             elapsed_s=time.monotonic() - started,
             status=STATELESS if stateless else OK,
-            evidence={"negotiated_protocol_version": spec, "stateless": stateless},
+            evidence={
+                "negotiated_protocol_version": spec,
+                "stateless": stateless,
+                "tool_pages": listed.pages,
+            },
         )
     finally:
         _terminate(proc)
@@ -1532,16 +1637,30 @@ def probe_streamable_http(
                 evidence={"path": path, "status": listing.status},
             )
 
-        count = _tool_count(listing.payload.get("result"))
+        def ask(msg: dict[str, Any]) -> tuple[Any, str]:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None, "the probe's deadline passed"
+            try:
+                page = http_post(
+                    port, path, loop_host, msg, min(remaining, 10.0), session_id
+                )
+            except (OSError, http.client.HTTPException) as exc:
+                return None, f"{type(exc).__name__}: {exc}"
+            if page.status != 200:
+                return None, f"HTTP {page.status}; body: {_tail(page.body, 200)}"
+            return page.payload, ""
+
+        listed = count_tools(listing.payload.get("result"), stateless, ask)
         opened = "no handshake (stateless core)" if stateless else "initialize"
         return ProbeResult(
             plan.transport,
             plan.mode,
             True,
             f"bound {bind_host}:{port}{path} — {opened} + tools/list OK under both a loopback "
-            f"and a non-loopback Host ({count if count is not None else '?'} tool(s))"
+            f"and a non-loopback Host ({listed.as_text()})"
             + (f"; server negotiated {spec}" if spec else ""),
-            tools=count,
+            tools=listed.count,
             elapsed_s=time.monotonic() - started,
             status=STATELESS if stateless else OK,
             evidence={
@@ -1553,6 +1672,7 @@ def probe_streamable_http(
                 # A session id under the stateless core is itself a legacy signal;
                 # spec_probe.py is what turns that into a LEGACY_TRANSPORT finding.
                 "session_id_issued": bool(session_id),
+                "tool_pages": listed.pages,
             },
         )
     finally:

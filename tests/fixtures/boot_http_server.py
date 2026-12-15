@@ -13,6 +13,11 @@ One file, three behaviours, selected by ``BOOT_FIXTURE_MODE``:
   ``hang``   listens but never answers, so the gate's hard per-attempt deadline
              is what ends the probe rather than the probe waiting forever.
 
+``BOOT_FIXTURE_PAGES=ok`` makes ``tools/list`` page, one tool per page. A request
+for a later page has to carry the session the handshake issued — a server with
+sessions answers 400 without it — so the probe's follow-up requests are checked,
+not only counted.
+
 Binds ``HOST``/``PORT`` from the environment — the same variables the probe hands
 to a real target's entrypoint.
 """
@@ -27,6 +32,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODE = os.environ.get("BOOT_FIXTURE_MODE", "ok")
 PATH = os.environ.get("BOOT_FIXTURE_PATH", "/mcp/")
+PAGES = os.environ.get("BOOT_FIXTURE_PAGES", "")
+SESSION = "fixture-session"
 LOOPBACK_NAMES = {"127.0.0.1", "localhost", "0.0.0.0", "[::1]", "::1"}
 
 TOOLS = [
@@ -114,16 +121,20 @@ class Handler(BaseHTTPRequestHandler):
             # Answer as SSE, the way FastMCP's streamable transport does, so the
             # probe's frame parsing is exercised rather than assumed.
             body = f"event: message\ndata: {json.dumps(payload)}\n\n".encode()
-            self._send(
-                200, body, "text/event-stream", {"Mcp-Session-Id": "fixture-session"}
-            )
+            self._send(200, body, "text/event-stream", {"Mcp-Session-Id": SESSION})
             return
         if method == "tools/list":
-            payload = {
-                "jsonrpc": "2.0",
-                "id": msg.get("id"),
-                "result": {"tools": TOOLS},
-            }
+            result: dict[str, object] = {"tools": TOOLS}
+            if PAGES == "ok":
+                cursor = (msg.get("params") or {}).get("cursor")
+                if cursor is not None and self.headers.get("Mcp-Session-Id") != SESSION:
+                    self._send(400, b'{"error":"no session"}')
+                    return
+                start = int(cursor) if cursor is not None else 0
+                result = {"tools": TOOLS[start : start + 1]}
+                if start + 1 < len(TOOLS):
+                    result["nextCursor"] = str(start + 1)
+            payload = {"jsonrpc": "2.0", "id": msg.get("id"), "result": result}
             self._send(200, json.dumps(payload).encode(), "application/json")
             return
         payload = {

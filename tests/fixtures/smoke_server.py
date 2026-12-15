@@ -17,6 +17,10 @@ repo at all. This tiny server closes that gap without any network:
     replay (``httpx.AsyncClient.request`` mocked against ``tests/smoke_fixtures/``)
     is driven exactly as it is for the real tools.
   * ``smoke://info`` exercises the resource read path.
+  * ``list_page_size=2`` makes ``tools/list`` come in two pages for three tools,
+    the way a larger real server pages. Whoever counts or reads the tools of
+    this server over the wire has to follow ``nextCursor``: a reader that stops
+    at the first page sees two tools, not three.
 
 Import path follows the ``MCP_SERVER_IMPORT`` convention: ``smoke_server:mcp``.
 
@@ -54,7 +58,7 @@ from __future__ import annotations
 import httpx
 from fastmcp import FastMCP  # (b) — the standalone package, NOT the renamed SDK class
 
-mcp = FastMCP("smoke")
+mcp = FastMCP("smoke", list_page_size=2)
 
 # Deliberately unroutable — every call in the tests goes through the provider's
 # httpx mock, never the real network.

@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — the boot gate counts every page of `tools/list`
+
+`scripts/transport_boot_probe.py` counted the first page of `tools/list` and
+ignored `nextCursor`, as the entry below left it. Against a target that pages
+its tools, the boot gate reported that page as the tool count. With
+`list_page_size=2` on the smoke server it reported 2 of 3 tools, over stdio and
+over streamable-http.
+
+* **The probe follows the cursor.** `count_tools` asks for the next page while
+  one names a `nextCursor`, and adds up every page. Both transports use it:
+  * after a handshake, a page request carries only `params.cursor`; over HTTP it
+    rides on the session the handshake issued;
+  * under the stateless core it carries the `_meta` protocol version as well,
+    because without a handshake every request brings its own;
+  * page requests use ids from 100 up, so a late answer to an opening call
+    (ids 1 to 3) cannot be taken for a page.
+* **A listing that does not end is bounded.** A cursor handed back a second
+  time stops the count, and so does a ceiling of `MAX_TOOL_PAGES` (100) pages.
+  An empty, null or non-string `nextCursor` ends the listing.
+* **Decision: a later page that fails does not fail the boot.** The server came
+  up and answered the first `tools/list`; that is what the gate is for. The
+  count is then reported as unknown (`?`), with the reason in the detail: which
+  page, and the error, HTTP status or repeated cursor. The probe reports no
+  number rather than a wrong one, and no new finding comes from it. The
+  evidence gains `tool_pages`, the number of pages read.
+* **The smoke server pages now.** `tests/fixtures/smoke_server.py` sets
+  `list_page_size=2`, so its three tools come in two pages. `FastMCPBootTest`
+  now also asserts that the probe read more than one page. Without that, the
+  test would still pass if the fixture stopped paging, and would no longer
+  show anything about paging.
+* **The stdlib fixtures page on request.** `BOOT_FIXTURE_PAGES` makes them
+  serve one tool per page:
+  * `boot_stdio_ok.py`: `ok`, `loop` (the same cursor every time) and `error`
+    (the cursor request returns -32602);
+  * `boot_http_server.py`: `ok`, and a page request without the session gets
+    HTTP 400;
+  * `stateless_http_server.py`: `ok`, and a page request without `_meta` gets
+    -32602.
+
+  Unset, all three answer in one page as before.
+* **Checked by reverting the fix piece by piece.** Each of these turned at
+  least one test red:
+  * counting the first page only;
+  * stateless pages without `_meta`;
+  * HTTP pages without the session (caught by the stdlib fixture and by the
+    real fastmcp server);
+  * no repeated-cursor guard;
+  * a failed page still giving a count;
+  * page ids starting at 1;
+  * the smoke server no longer paging.
+
+  The HTTP fixture no longer checking the session stayed green on its own, as
+  it should while the probe is correct. Its check is what caught the
+  missing-session mutation above.
+* **Not in this change:** `scripts/shipped_probe.py` lists tools over stdio the
+  same way and reports `len()` of the first page as "tools listed". It has the
+  same gap.
+
 ### Changed — the FastMCP boot test holds the tool count to what the server lists
 
 `FastMCPBootTest` in `tests/test_transport_boot_probe.py` boots the smoke
