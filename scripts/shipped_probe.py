@@ -296,6 +296,9 @@ class Report:
     findings: list[Finding] = field(default_factory=list)
     entrypoint: str = ""
     tools: int | None = None
+    # Set when the entrypoint answered tools/list but a later page broke off:
+    # `tools` is then None without the entrypoint having failed to run.
+    tools_unknown_because: str = ""
     tool_call: ToolCall = field(default_factory=ToolCall)
     tree: TreeDiff = field(default_factory=TreeDiff)
     harness_error: str = ""
@@ -334,7 +337,8 @@ class Report:
             # findings gained `severity`. Bumped to 3 for `tree`, the artifact
             # content comparison. Additive both times, but a consumer pinning the
             # shape deserves to see the number move. 4: `provenance`.
-            "schema": 4,
+            # 5: `tools_unknown_because`.
+            "schema": 5,
             "provenance": self.provenance.as_dict() if self.provenance else None,
             "dist": self.dist,
             "publication": self.publication,
@@ -342,6 +346,7 @@ class Report:
             "versions": self.versions.as_dict(),
             "entrypoint": self.entrypoint,
             "tools": self.tools,
+            "tools_unknown_because": self.tools_unknown_because,
             "tool_call": self.tool_call.as_dict(),
             "tree": self.tree.as_dict(),
             "harness_error": self.harness_error,
@@ -1534,7 +1539,7 @@ def build_findings(report: Report) -> list[Finding]:
         )
         return out
 
-    if report.tools is None:
+    if report.tools is None and not report.tools_unknown_because:
         out.append(
             Finding(
                 "DOES_NOT_RUN",
@@ -1849,12 +1854,25 @@ def speak_mcp(
                 tbp._drain(err_q, err_lines)
             )
             return out
-        tools = (
-            ((listing.get("result") or {}).get("tools") or [])
-            if isinstance(listing.get("result"), dict)
-            else []
-        )
-        out["tools"] = tools
+
+        def ask(msg: dict[str, Any]) -> tuple[Any, str]:
+            if not send(msg):
+                return None, "the entrypoint went away; stderr: " + tbp._tail(
+                    tbp._drain(err_q, err_lines)
+                )
+            answer = await_id(msg["id"])
+            if answer is None:
+                return None, "no answer before the deadline; stderr: " + tbp._tail(
+                    tbp._drain(err_q, err_lines)
+                )
+            return answer, ""
+
+        # Every page, not the first: the tool called below is chosen from this
+        # list, so a tool on a later page was reported as not listed at all.
+        listed = tbp.count_tools(listing.get("result"), False, ask)
+        out["tools"] = listed.tools
+        out["tool_pages"] = listed.pages
+        out["tools_unknown_because"] = listed.unknown_because
         out["listing"] = listing
 
         if tool:
@@ -2005,8 +2023,16 @@ def probe(
             return report
 
         tools = spoke["tools"] or []
-        report.tools = len(tools)
+        # A later page that broke off leaves the count unknown, not wrong, and
+        # is no sign that the artifact does not run: it answered tools/list.
+        report.tools_unknown_because = str(spoke.get("tools_unknown_because") or "")
+        report.tools = None if report.tools_unknown_because else len(tools)
         chosen, why = pick_tool(tools, tool)
+        if why and report.tools_unknown_because:
+            why += (
+                " — among the tools read before tools/list broke off: "
+                + report.tools_unknown_because
+            )
         if not chosen:
             report.tool_call = ToolCall(ran=False, status="skipped", detail=why)
         elif spoke.get("call") is None and chosen != tool:
@@ -2024,6 +2050,14 @@ def probe(
 
 
 _SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def _tools_listed(r: Report) -> str:
+    if r.tools is not None:
+        return str(r.tools)
+    if r.tools_unknown_because:
+        return f"? ({r.tools_unknown_because})"
+    return "—"
 
 
 def render(r: Report) -> str:
@@ -2056,7 +2090,7 @@ def render(r: Report) -> str:
             f"- installed from the index: `{r.versions.installed or '—'}`",
             f"- entrypoint:               "
             f"`{Path(r.entrypoint).name if r.entrypoint else '—'}`",
-            f"- tools listed:             {r.tools if r.tools is not None else '—'}",
+            f"- tools listed:             {_tools_listed(r)}",
             f"- tool call:                {r.tool_call.name or '—'} → {r.tool_call.status}",
         ]
         if r.tool_call.detail:

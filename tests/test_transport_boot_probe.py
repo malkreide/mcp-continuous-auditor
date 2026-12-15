@@ -860,6 +860,7 @@ class CountToolsTest(unittest.TestCase):
         )
         listed = tbp.count_tools(_page(2, "a"), False, server)
         self.assertEqual((listed.count, listed.pages), (5, 3))
+        self.assertEqual(len(listed.tools), 5)
         self.assertEqual(server.cursors(), ["a", "b"])
         self.assertEqual({msg["method"] for msg in server.asked}, {"tools/list"})
         self.assertEqual(listed.as_text(), "5 tool(s) over 3 pages")
@@ -932,6 +933,8 @@ class CountToolsTest(unittest.TestCase):
         self.assertIsNone(listed.count)
         self.assertEqual(listed.pages, 3)
         self.assertEqual(listed.unknown_because, "page 3 failed: HTTP 400; body: x")
+        # What was read before the break is kept, for a caller that picks from it.
+        self.assertEqual(len(listed.tools), 3)
         self.assertEqual(
             listed.as_text(), "? tool(s): page 3 failed: HTTP 400; body: x"
         )

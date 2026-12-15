@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — the shipped probe chooses its tool from every page of `tools/list`
+
+`scripts/shipped_probe.py` read the first page of `tools/list` from the
+installed entrypoint, as the boot gate did until the entry below. Here the
+list does more than give a count: the probe chooses the tool it calls from it.
+Measured against a fixture that pages one tool per page, with `search` (needs
+an argument) first, then `health` and `record_count`:
+
+* **With no tool named**, it reported "every tool requires arguments" and
+  called nothing, although `health` on page 2 needs none.
+* **With `--tool record_count`**, it reported the tool as "not in tools/list"
+  and threw the call's answer away, although the server had given one.
+* **When that answer was empty**, the shape of the incident this probe exists
+  for, the `TOOL_EMPTY` finding was lost with it.
+
+What changes:
+
+* **`speak_mcp` reads every page.** It uses the boot gate's `count_tools`.
+  `ToolListing` now also carries the tool entries of every page read, so the
+  probe chooses from all of them. The result gains `tool_pages` and
+  `tools_unknown_because`.
+* **A listing that breaks off is not `DOES_NOT_RUN`.** This is the same decision
+  as in the boot gate: the entrypoint started and answered `tools/list`.
+  * The report's `tools` is then None, and the new `tools_unknown_because`
+    gives the reason. `DOES_NOT_RUN` keys on a None count without such a
+    reason, so its meaning is unchanged.
+  * The tool is chosen from the pages that were read. If none can be called,
+    the skip reason says that the listing broke off, and why.
+  * The rendered report shows `tools listed: ? (<reason>)`.
+* **The JSON report's `schema` moves from 4 to 5** for the new field.
+* **`tests/fixtures/shipped_stdio_server.py` pages on request.**
+  `SHIPPED_FIXTURE_PAGES=ok` serves the three tools above, one per page.
+  `error` makes the request for page 2 return -32602.
+* **Checked against the old code.** The 7 new tests in `test_shipped_probe.py`
+  fail against `shipped_probe.py` as it was; the other 61 pass. Each of these
+  reversals also turned at least one test red:
+  * reading the first page only;
+  * a broken-off listing reported as `DOES_NOT_RUN`;
+  * a broken-off listing still giving a count;
+  * the skip reason not naming the break;
+  * the schema number not moving;
+  * later pages counted but not collected.
+
 ### Fixed — the boot gate counts every page of `tools/list`
 
 `scripts/transport_boot_probe.py` counted the first page of `tools/list` and

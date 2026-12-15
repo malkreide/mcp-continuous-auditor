@@ -747,11 +747,11 @@ def negotiated_version(payload: Any) -> str:
     return str(result.get("protocolVersion") or "")
 
 
-def _tool_count(result: Any) -> int | None:
+def _tools_on_page(result: Any) -> list[Any] | None:
     if isinstance(result, dict):
         tools = result.get("tools")
         if isinstance(tools, list):
-            return len(tools)
+            return tools
     return None
 
 
@@ -770,11 +770,16 @@ class ToolListing:
     `count` is None when it is not known. `unknown_because` then says why, unless
     the first page itself carried no tool list, which the probe has always
     reported as an unknown count without comment.
+
+    `tools` holds the tool entries of every page read: all of them when `count`
+    is known, the pages before the break otherwise. `shipped_probe.py` chooses
+    the tool it calls from them.
     """
 
     count: int | None
     pages: int = 1
     unknown_because: str = ""
+    tools: list[Any] = field(default_factory=list)
 
     def as_text(self) -> str:
         if self.count is None:
@@ -789,7 +794,7 @@ def count_tools(
     stateless: bool,
     ask: Callable[[dict[str, Any]], tuple[Any, str]],
 ) -> ToolListing:
-    """Count every tool the server lists, following `nextCursor`.
+    """Count, and collect, every tool the server lists, following `nextCursor`.
 
     `first` is the `result` of the first `tools/list`. While a page names a
     `nextCursor`, the next page is requested with it as `params.cursor` — beside
@@ -804,28 +809,31 @@ def count_tools(
     and answered `tools/list`. The count is then unknown, with the reason — a
     wrong number would be the worse report.
     """
-    total = _tool_count(first)
-    if total is None:
+    tools = _tools_on_page(first)
+    if tools is None:
         return ToolListing(None)
+    tools = list(tools)
     result = first
     pages = 1
     seen: set[str] = set()
     while True:
         cursor = result.get("nextCursor") if isinstance(result, dict) else None
         if not isinstance(cursor, str) or not cursor:
-            return ToolListing(total, pages)
+            return ToolListing(len(tools), pages, tools=tools)
         if cursor in seen:
             return ToolListing(
                 None,
                 pages,
                 f"page {pages} handed back cursor {cursor!r} a second time, so the "
                 "listing does not end",
+                tools,
             )
         if pages >= MAX_TOOL_PAGES:
             return ToolListing(
                 None,
                 pages,
                 f"page {pages} still names a nextCursor; stopped at {MAX_TOOL_PAGES} pages",
+                tools,
             )
         seen.add(cursor)
         params = (
@@ -836,19 +844,20 @@ def count_tools(
         payload, err = ask(_rpc("tools/list", _PAGE_IDS_FROM + pages, params))
         pages += 1
         if not isinstance(payload, dict):
-            return ToolListing(None, pages, f"page {pages} failed: {err}")
+            return ToolListing(None, pages, f"page {pages} failed: {err}", tools)
         if "error" in payload:
             return ToolListing(
                 None,
                 pages,
                 f"page {pages} returned a JSON-RPC error: "
                 f"{_tail(json.dumps(payload['error']), 200)}",
+                tools,
             )
         result = payload.get("result")
-        more = _tool_count(result)
+        more = _tools_on_page(result)
         if more is None:
-            return ToolListing(None, pages, f"page {pages} carries no tool list")
-        total += more
+            return ToolListing(None, pages, f"page {pages} carries no tool list", tools)
+        tools.extend(more)
 
 
 def _terminate(proc: subprocess.Popen[Any]) -> None:
