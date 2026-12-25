@@ -153,7 +153,7 @@ class HashLockWiringTest(unittest.TestCase):
     def test_the_repository_is_hash_locked(self) -> None:
         message = CHECKS_BY_NAME["lint_pins_hashed"].run(REPO_ROOT)
         self.assertIn("requirements-test.txt: ", message)
-        self.assertIn("none in both; 2 install(s), each with --require-hashes", message)
+        self.assertIn("none in both; 3 install(s), each with --require-hashes", message)
 
     def test_a_locked_tree_passes_and_counts(self) -> None:
         self.assertEqual(

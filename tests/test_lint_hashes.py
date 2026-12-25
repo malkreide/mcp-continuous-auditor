@@ -280,7 +280,9 @@ class InstallFindingsTest(unittest.TestCase):
     def test_the_repository_workflows_install_with_the_flag(self) -> None:
         problems, count = lh.install_findings(_workflows())
         self.assertEqual(problems, [])
-        self.assertEqual(count, 2, "lint.yml and tests.yml install the locks")
+        self.assertEqual(
+            count, 3, "lint.yml, tests.yml and schedule-health.yml install the locks"
+        )
 
     def test_both_locks_with_the_flag_and_a_comment_are_clean(self) -> None:
         self.assertEqual(lh.install_findings(CLEAN), ([], 2))
