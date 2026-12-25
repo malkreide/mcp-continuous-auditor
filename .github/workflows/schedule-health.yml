@@ -1,0 +1,45 @@
+name: Schedule health
+on:
+  schedule:
+    - cron: "43 16 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+concurrency:
+  group: schedule-health
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: malkreide/swiss-public-data-mcp
+          path: .portfolio
+          token: ${{ secrets.PORTFOLIO_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install locked YAML reader and lint dependencies
+        run: python -m pip install --require-hashes -r requirements-lint.txt
+      - name: Resolve portfolio
+        run: python .portfolio/scripts/coverage_manifest.py --format json > manifest.json
+      - name: Inspect scheduled runs
+        env:
+          GITHUB_TOKEN: ${{ secrets.PORTFOLIO_READ_TOKEN }}
+        run: |
+          set -eo pipefail
+          python scripts/schedule_health.py --manifest manifest.json --json-out schedule-health.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: schedule-health
+          path: schedule-health.json
+          if-no-files-found: error
+          retention-days: 14
