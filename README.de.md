@@ -11,6 +11,8 @@
 
 [Überwachung und Wiederherstellung geplanter Workflows](docs/probes/schedule-health.md)
 
+[GitHub-Releases und Re-Audits im Notion-Cockpit](docs/probes/notion-cockpit.md)
+
 ## Übersicht
 
 Dieses Projekt betreibt einen kontinuierlichen Auditor für [MCP](https://modelcontextprotocol.io)-Server, beginnend mit [`zurich-opendata-mcp`](https://github.com/malkreide/zurich-opendata-mcp). Ein [OpenClaw](https://docs.openclaw.ai)-Gateway stellt den Auditor auf Telegram als Kontrollebene bereit. Anders als ein «Vibecoding»-Agent ist die Verifikation ein **versioniertes Artefakt** (pytest + promptfoo in GitHub Actions), und ein Mensch ist immer das Merge-Gate.
