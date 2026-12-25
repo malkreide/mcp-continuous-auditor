@@ -70,6 +70,7 @@ NICHT_GEFAHREN: dict[str, str] = {
         "und Netz, `update` und `compile` schreiben die Sperrdateien"
     ),
     "scripts/lock_drift.py": "fragt den Paketindex ab (Netz)",
+    "scripts/schedule_health.py": "braucht --manifest, GitHub-API und JSON-Ausgabe",
     "scripts/pr_health.py": "braucht --manifest, fragt die GitHub-API ab, schreibt JSON",
     "scripts/telegram_intake.py": "braucht Bot-Token und Netz, legt Issues an",
 }
