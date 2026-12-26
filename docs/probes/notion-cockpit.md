@@ -67,3 +67,61 @@ audit date. A flag requests review. Only an actual audit can supply new evidence
   update the host pin. A change on the default branch cannot silently replace
   the scheduled code. No credential or workspace configuration belongs in this
   public repository.
+
+## External licence monitoring
+
+[notion-licenses.js](../../relay/notion-licenses.js) is a separate, opt-in relay.
+It reads an external-only Notion view. It neither extends the audit roster nor
+uses the release sync's write authorization. Keep its allowlist and scheduler
+in the private host. Pin both the commit and the blob of the tested relay.
+
+```js
+const {monitor} = require('./relay/notion-licenses.js');
+const cfg = {view, targets: [{
+  id, name, baseline: 'v1.2.3', repo: 'vendor/project', repoId,
+  githubLicense: 'MIT', version: '1.2.3', expectRelease: true,
+  packages: [['PyPI', 'example-project', 'MIT'], ['npm', 'example-project', 'MIT']]
+}]};
+const plan = await monitor(readOnlyOperations, cfg);
+// Review flags and failures separately. Set apply=true only in a scoped host.
+```
+
+- Use an exact external view URL, 32-digit hexadecimal page IDs, exact display
+  names, numeric GitHub IDs and the reviewed text of each version field.
+  For services supply `{id, name, baseline, manual: true, terms}` instead.
+  A snapshot with no published package can use a null version. The default
+  tag prefix is v. Set prefix for a project with multiple release families.
+- Inject query, github and update as above. The registry adapter receives
+  `{kind, name, url}` and returns public JSON from the named package index.
+  For example, a Node host can use the following adapter with an unprivileged
+  connection. Do not forward repository or workspace credentials.
+
+```js
+async function registry({url}) {
+  const res = await fetch(url, {redirect: 'error', signal: AbortSignal.timeout(15000)});
+  if (!res.ok) throw Error('registry unavailable');
+  return res.json();
+}
+```
+
+A connector host can instead project verified index fields into the same shape
+(`{name, version, license}` for npm, `{info: {name, version, license_expression}}`
+for PyPI). Omit unavailable results. Do not infer index versions from GitHub.
+Only the first 30 GitHub releases and stable numeric triples in the configured
+family are compared. GitHub's default branch classification and index metadata
+are change indicators, not proof of the terms of a particular package. No
+archives are run or downloaded. No claim is made about untagged source changes,
+unchanged SPDX labels with different terms, dependencies or hosted services.
+
+The host must report partial coverage (including unavailable registries), new
+unmapped rows, changed baselines, and unexpected manual reviews. Independent
+confirmed alerts can still be recorded when another source is unavailable.
+The only allowed write is to an empty `Lizenzhinweis` on an allowlisted row.
+An existing signal stays latched. Recheck the exact package, record its evidence,
+refresh the private baseline and clear the signal after review. A concurrent
+edit between the last read and write cannot be excluded. Never retry uncertain
+writes without checking state. Use one writer per view.
+
+Run `node --test relay/notion-licenses.test.js relay/notion-cockpit.test.js`.
+The German property names are defined in the module. The host owns scheduling,
+review intervals and any derived Notion formulas.

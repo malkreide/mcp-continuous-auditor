@@ -15,7 +15,12 @@ class NotionCockpitTests(unittest.TestCase):
             self.skipTest("Node.js not installed")
         root = Path(__file__).resolve().parents[1]
         result = subprocess.run(
-            [node, "--test", "relay/notion-cockpit.test.js"],
+            [
+                node,
+                "--test",
+                "relay/notion-cockpit.test.js",
+                "relay/notion-licenses.test.js",
+            ],
             cwd=root,
             capture_output=True,
             encoding="utf-8",
