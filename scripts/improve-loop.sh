@@ -186,7 +186,26 @@ journal_offset=0
 [ -f "${journal}" ] && journal_offset="$(wc -l < "${journal}")"
 keeps=0
 
+# What D3 measures, for the writer: which changes to the target the suite lets
+# through. A writer that does not know them hits one by luck (measured
+# 2026-12-28: a sound new test, still `redundant`).
+survivors="${work_dir}/survivors.diff"
+rm -f "${survivors}"
+[ "${IMPROVE_COVERAGE_MODE}" = "mutation" ] && export IMPROVE_SURVIVORS="${survivors}"
+
 for i in $(seq 1 "${IMPROVE_MAX_ITER}"); do
+  if [ "${IMPROVE_COVERAGE_MODE}" = "mutation" ]; then
+    # Cached per target commit, so this only computes something after a keep.
+    python3 "${HERE}/improve_acceptance.py" --journal "${journal}" baseline \
+      "${judge_args[@]}" --survivors-out "${survivors}" \
+      || hard_fail "baseline not computable before iteration ${i}"
+    if [ ! -s "${survivors}" ]; then
+      [ "${keeps}" -gt 0 ] \
+        || hard_fail "the suite already kills the whole mutant pool — raise IMPROVE_MUTANTS_MAX"
+      echo "==> no surviving mutant left — ending loop"
+      break
+    fi
+  fi
   patch="${work_dir}/candidate-${i}.patch"
   rm -f "${patch}" "${patch}.tokens"
   echo "==> iteration ${i}/${IMPROVE_MAX_ITER}: writer proposal"

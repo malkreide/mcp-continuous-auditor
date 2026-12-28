@@ -107,6 +107,7 @@ def _patch(rel: str, source: bytes, edit: Edit) -> str | None:
             mutated.decode("utf-8").splitlines(keepends=True),
             fromfile=f"a/{rel}",
             tofile=f"b/{rel}",
+            n=12,  # the writer is shown survivors; three lines say too little
         )
     )
     # difflib cannot express a missing final newline; git would reject the hunk.

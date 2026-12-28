@@ -581,6 +581,15 @@ def cmd_baseline(args: argparse.Namespace) -> int:
                 f"{surviving} surviving",
                 flush=True,
             )
+            if args.survivors_out:
+                Path(args.survivors_out).write_text(
+                    "\n".join(
+                        (Path(args.mutants_dir) / name).read_text(encoding="utf-8")
+                        for name, s in sorted(status.items())
+                        if s == "survived"
+                    ),
+                    encoding="utf-8",
+                )
     except HardFail as exc:
         print(f"IMPROVE: HARD FAIL — {exc}", flush=True)
         return EXIT_HARD_FAIL
@@ -742,6 +751,12 @@ def main(argv: list[str] | None = None) -> int:
         "baseline",
         parents=[common],
         help="compute/verify the reproducible baseline of the existing suite on HEAD",
+    )
+    bl.add_argument(
+        "--survivors-out",
+        default="",
+        help="mutation mode: write the diffs of the surviving mutants here, for "
+        "the writer (empty file = the suite kills the whole pool)",
     )
     bl.set_defaults(func=cmd_baseline)
 

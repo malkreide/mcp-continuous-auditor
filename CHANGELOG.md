@@ -21,6 +21,10 @@ in it showed what would have come next.
   has one schema and already uses it, so D3-lite can keep nothing there. Without
   `IMPROVE_MUTANTS_DIR` the loop generates the pool itself with the new
   `scripts/make_mutants.py` (deterministic, `IMPROVE_MUTANTS_MAX=16`).
+* **The writer is shown the surviving mutants.** Without them it would have to
+  guess what D3 measures: with the real suite, a sound new test was still
+  `redundant`. When a keep kills the last survivor, the loop ends with its
+  keeps instead of aborting.
 * **The loop installs the target's environment** (`uv sync --frozen`) and points
   `PROMPTFOO_PYTHON` at it. Without it 0 of 14 tests were green.
 * **A baseline without one green test is a hard failure.** Those 0 of 14 had

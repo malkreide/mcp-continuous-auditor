@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -117,6 +118,27 @@ class ImproveWriterTest(unittest.TestCase):
         self.assertEqual(self.run_writer(response(DIFF)), iw.EXIT_HARD_FAIL)
 
     # -- prompt assembly -----------------------------------------------------
+    def test_survivors_reach_the_prompt_only_when_there_are_any(self) -> None:
+        with_them = iw.build_payload("p", "c", "j", "-    a == 1\n+    a != 1")
+        self.assertIn("+    a != 1", with_them["messages"][0]["content"])
+        without = iw.build_payload("p", "c", "j")
+        self.assertNotIn("survivors", without["messages"][0]["content"])
+
+    def test_the_survivors_file_is_read(self) -> None:
+        path = Path(self.tmp.name) / "survivors.diff"
+        path.write_text("+    a != 1\n")
+        bodies: list[bytes] = []
+
+        def transport(
+            url: str, headers: dict[str, Any], body: bytes, timeout: float
+        ) -> dict[str, Any]:
+            bodies.append(body)
+            return response(DIFF)
+
+        with mock.patch.dict(os.environ, {"IMPROVE_SURVIVORS": str(path)}):
+            iw.main([str(self.target), str(self.patch)], transport=transport)
+        self.assertIn(b"a != 1", bodies[0])
+
     def test_journal_tail_reaches_the_prompt(self) -> None:
         Path(os.environ["IMPROVE_JOURNAL"]).write_text(
             '{"verdict": "discard", "grund": "flaky", "candidate": "candidate-1.patch"}\n'

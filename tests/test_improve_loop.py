@@ -270,14 +270,45 @@ class ImproveLoopTest(unittest.TestCase):
         )
         self.queue_candidate("001-blind", BASE_CONFIG, BASE_CONFIG + "test-a PASS\n")
         self.queue_candidate("002-sees", BASE_CONFIG, BASE_CONFIG + "test-b SRC\n")
-        env = {"IMPROVE_COVERAGE_MODE": "", "IMPROVE_MUTANTS_DIR": ""}
-        # one candidate only: after the keep nothing in the pool survives
-        r = self.run_loop(**env, IMPROVE_MAX_KEEPS="1")
+        self.queue_candidate("003-late", BASE_CONFIG, BASE_CONFIG + "test-c PASS\n")
+        writer = Path(self.tmp.name) / "fake_writer.py"
+        writer.write_text(
+            WRITER.replace(
+                "sys.exit(0)",
+                "import os\n"
+                'shutil.copy(os.environ["IMPROVE_SURVIVORS"], queue / "seen")\n'
+                "sys.exit(0)",
+            )
+        )
+        r = self.run_loop(IMPROVE_COVERAGE_MODE="", IMPROVE_MUTANTS_DIR="")
         self.assertEqual(r.returncode, 0, msg=r.stderr + r.stdout)
         s = self.summary()
         self.assertEqual(s["discards"], {"redundant": 1})
         self.assertEqual(len(s["keeps"]), 1)
+        # The writer saw what it has to catch ...
+        self.assertIn("+    return a != 1", (self.writer_queue / "seen").read_text())
+        # ... and once nothing survives, the run ends and keeps its keep.
+        self.assertEqual((self.writer_queue / ".served").read_text(), "2")
         self.assertEqual((self.origin / "src/mod.py").read_text(), source)
+
+    def test_a_pool_the_suite_already_kills_hard_fails(self) -> None:
+        (self.origin / "src").mkdir()
+        (self.origin / "src/mod.py").write_text("def f(a):\n    return a == 1\n")
+        base = BASE_CONFIG + "test-b SRC\n"
+        (self.origin / CONFIG_REL).write_text(base)
+        self._git("add", "-A")
+        self._git("commit", "-qm", "source")
+        (Path(self.tmp.name) / "fake_runner.py").write_text(
+            RUNNER.replace(
+                '"FLAKY": n % 2 == 0}',
+                '"FLAKY": n % 2 == 0, "SRC": "==" in Path("src/mod.py").read_text()}',
+            )
+        )
+        self.queue_candidate("001-good", base, base + "test-a PASS\n")
+        r = self.run_loop(IMPROVE_COVERAGE_MODE="", IMPROVE_MUTANTS_DIR="")
+        self.assertEqual(r.returncode, 1, msg=r.stderr + r.stdout)
+        self.assertIn("IMPROVE_MUTANTS_MAX", self.summary()["hard_fail_reasons"][0])
+        self.assertFalse((self.writer_queue / ".served").exists())
 
     def _fake_uv(self, body: str) -> str:
         bin_dir = Path(self.tmp.name) / "bin"
