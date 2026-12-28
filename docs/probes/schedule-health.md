@@ -28,6 +28,11 @@ in the audit environment.
   completed run URL and check for a second consecutive failure. A newly
   started run cannot hide an overdue completion. A manual run cannot stand
   in for a scheduled run. A skipped result is not a pass.
+  The job leaves out its own earlier `failure`: it only repeats what an earlier
+  sweep found, and counting it would keep the job red for good. If its own run
+  is missing, late, cancelled or timed out, that is still an alert. The job
+  knows itself by `GITHUB_WORKFLOW_REF`; a sweep outside Actions judges it like
+  any other workflow.
 * Exit 2 or a missing report means incomplete coverage. Check credentials,
   API limits, malformed YAML and unsupported frequencies first. A 403 or
   an unreadable tree must never appear as a healthy repository.
