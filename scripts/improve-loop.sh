@@ -143,8 +143,12 @@ else
     || hard_fail "TARGET_REF '${TARGET_REF}' not found in the target"
   base_ref="${TARGET_REF}"
 fi
-git -C "${src_dir}" checkout --quiet -B "${IMPROVE_BRANCH}" "${base_ref}" \
+# --force + clean: a run killed mid-judgement (cron timeout) leaves a mutant or a
+# candidate applied in this checkout, and the next baseline would measure that.
+git -C "${src_dir}" checkout --quiet --force -B "${IMPROVE_BRANCH}" "${base_ref}" \
   || hard_fail "could not cut branch ${IMPROVE_BRANCH} from ${base_ref}"
+git -C "${src_dir}" clean -fdq -- promptfoo/ \
+  || hard_fail "could not clean promptfoo/ in the checkout"
 git -C "${src_dir}" config user.email >/dev/null 2>&1 \
   || git -C "${src_dir}" config user.email "improve-loop@localhost"
 git -C "${src_dir}" config user.name >/dev/null 2>&1 \

@@ -236,6 +236,15 @@ class ImproveLoopTest(unittest.TestCase):
         self.assertEqual(self.summary()["outcome"], "hard-fail")
         self.assertFalse((self.writer_queue / ".served").exists())  # writer never ran
 
+    def test_leftovers_of_a_killed_run_are_discarded(self) -> None:
+        self.assertEqual(self.run_loop().returncode, 0)
+        checkout = self.audit / "improve" / "target"
+        (checkout / CONFIG_REL).write_text("test-base FAIL\n")
+        (checkout / "promptfoo/candidate.json").write_text("{}")
+        r = self.run_loop()
+        self.assertEqual(r.returncode, 0, msg=r.stderr + r.stdout)
+        self.assertEqual(self.checkout_git("status", "--short"), "")
+
     def test_only_the_candidate_is_committed(self) -> None:
         # npm ci leaves node_modules inside promptfoo/; a target without the
         # matching .gitignore line must not get it in the PR.

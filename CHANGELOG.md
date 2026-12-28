@@ -33,6 +33,8 @@ in it showed what would have come next.
   `promptfoo/`, which after `npm ci` includes `node_modules`.
 * **The mutant kill map is recomputed when the pool changes**, not only when the
   target SHA does.
+* **A run killed midway no longer leaks into the next one.** The checkout is
+  reset first; a mutant left applied would have become part of the baseline.
 * **An open circuit breaker is reported as one.** The run did stop, but said
   "preflight errored (exit 0)".
 
