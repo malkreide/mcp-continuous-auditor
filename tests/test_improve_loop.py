@@ -236,6 +236,93 @@ class ImproveLoopTest(unittest.TestCase):
         self.assertEqual(self.summary()["outcome"], "hard-fail")
         self.assertFalse((self.writer_queue / ".served").exists())  # writer never ran
 
+    def test_only_the_candidate_is_committed(self) -> None:
+        # npm ci leaves node_modules inside promptfoo/; a target without the
+        # matching .gitignore line must not get it in the PR.
+        runner = Path(self.tmp.name) / "fake_runner.py"
+        runner.write_text(
+            RUNNER.replace(
+                "results = []",
+                'Path("promptfoo/left-behind").write_text("x")\nresults = []',
+            )
+        )
+        self.queue_candidate("001-good", BASE_CONFIG, BASE_CONFIG + "test-a PASS\n")
+        r = self.run_loop()
+        self.assertEqual(r.returncode, 0, msg=r.stderr + r.stdout)
+        changed = self.checkout_git("diff", "--name-only", "main..improve/test")
+        self.assertEqual(changed.split(), [CONFIG_REL])
+
+    def test_default_mode_generates_its_own_mutant_pool(self) -> None:
+        # No IMPROVE_COVERAGE_MODE, no IMPROVE_MUTANTS_DIR: the pool comes from
+        # the target's src/. The base suite never looks at it, so the mutant
+        # survives; the first candidate does not either, the second one does.
+        source = "def f(a):\n    return a == 1\n"
+        (self.origin / "src").mkdir()
+        (self.origin / "src/mod.py").write_text(source)
+        self._git("add", "-A")
+        self._git("commit", "-qm", "source")
+        runner = Path(self.tmp.name) / "fake_runner.py"
+        runner.write_text(
+            RUNNER.replace(
+                '"FLAKY": n % 2 == 0}',
+                '"FLAKY": n % 2 == 0, "SRC": "==" in Path("src/mod.py").read_text()}',
+            )
+        )
+        self.queue_candidate("001-blind", BASE_CONFIG, BASE_CONFIG + "test-a PASS\n")
+        self.queue_candidate("002-sees", BASE_CONFIG, BASE_CONFIG + "test-b SRC\n")
+        env = {"IMPROVE_COVERAGE_MODE": "", "IMPROVE_MUTANTS_DIR": ""}
+        # one candidate only: after the keep nothing in the pool survives
+        r = self.run_loop(**env, IMPROVE_MAX_KEEPS="1")
+        self.assertEqual(r.returncode, 0, msg=r.stderr + r.stdout)
+        s = self.summary()
+        self.assertEqual(s["discards"], {"redundant": 1})
+        self.assertEqual(len(s["keeps"]), 1)
+        self.assertEqual((self.origin / "src/mod.py").read_text(), source)
+
+    def _fake_uv(self, body: str) -> str:
+        bin_dir = Path(self.tmp.name) / "bin"
+        bin_dir.mkdir()
+        uv = bin_dir / "uv"
+        uv.write_text("#!/usr/bin/env bash\n" + body)
+        uv.chmod(0o755)
+        (self.origin / "pyproject.toml").write_text("[project]\n")
+        self._git("add", "-A")
+        self._git("commit", "-qm", "a python target")
+        return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+    def test_the_suite_runs_under_the_targets_environment(self) -> None:
+        seen = Path(self.tmp.name) / "seen"
+        path = self._fake_uv('echo "$*" > .git/uv-args\n')
+        runner = Path(self.tmp.name) / "fake_runner.py"
+        runner.write_text(
+            RUNNER.replace(
+                "results = []",
+                "import os\n"
+                f"Path({str(seen)!r}).write_text(os.environ['PROMPTFOO_PYTHON'])\n"
+                "results = []",
+            )
+        )
+        r = self.run_loop(PATH=path, PROMPTFOO_PYTHON="")
+        self.assertEqual(r.returncode, 0, msg=r.stderr + r.stdout)
+        checkout = self.audit / "improve" / "target"
+        self.assertEqual(seen.read_text(), str(checkout / ".venv/bin/python"))
+        self.assertIn("--frozen", (checkout / ".git/uv-args").read_text())
+
+    def test_a_failed_target_sync_hard_fails(self) -> None:
+        path = self._fake_uv("exit 2\n")
+        r = self.run_loop(PATH=path, PROMPTFOO_PYTHON="")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("uv sync", self.summary()["hard_fail_reasons"][0])
+
+    def test_an_open_breaker_is_named_as_one(self) -> None:
+        crash = Path(self.tmp.name) / "crash.py"
+        crash.write_text("import sys; sys.exit(3)\n")
+        for _ in range(3):
+            self.run_loop(WRITER_CMD=f"{sys.executable} {crash}")
+        r = self.run_loop()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("circuit OPEN", self.summary()["hard_fail_reasons"][0])
+
     def test_missing_writer_cmd_hard_fails(self) -> None:
         r = self.run_loop(WRITER_CMD="")
         self.assertEqual(r.returncode, 1)

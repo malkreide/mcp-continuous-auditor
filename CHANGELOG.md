@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — the improve loop (Phase 6) could neither start nor judge against the real target
+
+The first dry run against `zurich-opendata-mcp` on 2026-12-26 stopped at the
+baseline: the target had no `promptfoo/` directory. A local copy with the suite
+in it showed what would have come next.
+
+* **D3-lite counted text, not asserts.** A candidate that was one YAML comment
+  naming `schemas/does_not_exist.json` was kept; a real new test was discarded
+  as `redundant`. Only an `is-json`/`contains-json` assert against a schema file
+  that exists in the target counts now.
+* **`improve-loop.sh` defaults to `IMPROVE_COVERAGE_MODE=mutation`.** The target
+  has one schema and already uses it, so D3-lite can keep nothing there. Without
+  `IMPROVE_MUTANTS_DIR` the loop generates the pool itself with the new
+  `scripts/make_mutants.py` (deterministic, `IMPROVE_MUTANTS_MAX=16`).
+* **The loop installs the target's environment** (`uv sync --frozen`) and points
+  `PROMPTFOO_PYTHON` at it. Without it 0 of 14 tests were green.
+* **A baseline without one green test is a hard failure.** Those 0 of 14 had
+  been accepted as a reproducible baseline.
+* **A keep commits exactly the candidate**, no longer everything under
+  `promptfoo/`, which after `npm ci` includes `node_modules`.
+* **The mutant kill map is recomputed when the pool changes**, not only when the
+  target SHA does.
+* **An open circuit breaker is reported as one.** The run did stop, but said
+  "preflight errored (exit 0)".
+
 ### Fixed — "Schedule health" no longer counts its own earlier failure
 
 The daily job lists every scheduled workflow whose last run failed, and it is

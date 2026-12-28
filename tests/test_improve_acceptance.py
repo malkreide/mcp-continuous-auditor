@@ -249,6 +249,15 @@ class ImproveAcceptanceTest(unittest.TestCase):
         )
         self.assertEqual(rc, ia.EXIT_HARD_FAIL)
 
+    def test_a_baseline_without_one_green_test_hard_fails(self) -> None:
+        # Reproducible, and still not a baseline: 0 of 14 green was accepted on
+        # 2026-12-26 because the runner had no target environment.
+        (self.target / CONFIG_REL).write_text("test-a FAIL\ntest-b FAIL\n")
+        self._git("commit", "-qam", "all red")
+        self.assertEqual(self.baseline(), ia.EXIT_HARD_FAIL)
+        cache = ia.baseline_cache_path(self.journal, ia.target_sha(self.target))
+        self.assertFalse(cache.exists())
+
     # -- harness hygiene -----------------------------------------------------
     def test_candidate_is_always_reverted(self) -> None:
         for content in (
@@ -278,64 +287,78 @@ class ImproveAcceptanceTest(unittest.TestCase):
         self.assertEqual(cache.read_text(), first)
 
     # -- D3-lite (schema-path): Phase 6b -------------------------------------
+    LITE_BASE = (
+        BASE_CONFIG + "test-geo PASS\n"
+        "  - type: is-json\n    value: file://../schemas/a.json\n"
+    )
+
     def _setup_lite_world(self) -> None:
-        (self.target / CONFIG_REL).write_text(
-            BASE_CONFIG + "test-geo PASS schemas/a.json\n"
-        )
+        (self.target / "schemas").mkdir()
+        for name in ("a", "b"):
+            (self.target / f"schemas/{name}.json").write_text("{}\n")
+        (self.target / CONFIG_REL).write_text(self.LITE_BASE)
         self._git("add", "-A")
-        self._git("commit", "-qm", "suite references schemas/a.json")
+        self._git("commit", "-qm", "suite asserts against schemas/a.json")
+
+    def _judge_lite(self, added: str) -> dict[str, Any]:
+        self._setup_lite_world()
+        patch = self.make_candidate("lite", CONFIG_REL, self.LITE_BASE + added)
+        rc = self.judge(patch, coverage="schema-path")
+        (entry,) = self.journal_entries()
+        self.assertEqual(
+            rc, ia.EXIT_KEEP if entry["verdict"] == "keep" else ia.EXIT_DISCARD
+        )
+        return entry
 
     def test_lite_duplicate_schema_ref_is_redundant(self) -> None:
         # The Fertig-wenn fixture of 6b: a semantic duplicate of an existing
         # assert is discarded and the journal grund is `redundant`.
-        self._setup_lite_world()
-        patch = self.make_candidate(
-            "dup",
-            CONFIG_REL,
-            BASE_CONFIG
-            + "test-geo PASS schemas/a.json\ntest-dup PASS schemas/a.json\n",
+        entry = self._judge_lite(
+            "test-dup PASS\n  - type: is-json\n    value: file://../schemas/a.json\n"
         )
-        self.assertEqual(self.judge(patch, coverage="schema-path"), ia.EXIT_DISCARD)
-        (entry,) = self.journal_entries()
-        self.assertEqual(entry["verdict"], "discard")
-        self.assertEqual(entry["grund"], "redundant")
+        self.assertEqual((entry["verdict"], entry["grund"]), ("discard", "redundant"))
         self.assertEqual(entry["coverage_mode"], "schema-path")
 
     def test_lite_candidate_without_any_schema_ref_is_redundant(self) -> None:
-        self._setup_lite_world()
-        patch = self.make_candidate(
-            "noref",
-            CONFIG_REL,
-            BASE_CONFIG + "test-geo PASS schemas/a.json\ntest-new PASS\n",
-        )
-        self.assertEqual(self.judge(patch, coverage="schema-path"), ia.EXIT_DISCARD)
-        self.assertEqual(self.journal_entries()[0]["grund"], "redundant")
+        self.assertEqual(self._judge_lite("test-new PASS\n")["grund"], "redundant")
 
-    def test_lite_new_schema_ref_is_kept(self) -> None:
-        self._setup_lite_world()
-        patch = self.make_candidate(
-            "new",
-            CONFIG_REL,
-            BASE_CONFIG
-            + "test-geo PASS schemas/a.json\ntest-new PASS schemas/b.json\n",
+    def test_lite_new_schema_assert_is_kept(self) -> None:
+        for order in (
+            "  - type: is-json\n    value: file://../schemas/b.json\n",
+            "  - value: 'file://../schemas/b.json'  # why\n    type: is-json\n",
+        ):
+            with self.subTest(order):
+                self.tearDown()
+                self.setUp()
+                entry = self._judge_lite("test-new PASS\n" + order)
+                self.assertEqual(entry["verdict"], "keep")
+                self.assertEqual(entry["new_schema_refs"], ["schemas/b.json"])
+
+    def test_lite_a_path_that_is_no_assert_does_not_count(self) -> None:
+        # Measured 2026-12-26: the first two were KEPT.
+        for added in (
+            "# schemas/b.json\n",
+            "test-new PASS\n# schemas/b.json\n",
+            "test-new PASS\n#  - type: is-json\n#    value: file://../schemas/b.json\n",
+            'test-new PASS\n  - description: "schemas/b.json"\n',
+            "test-new PASS\n  - type: contains\n    value: file://../schemas/b.json\n",
+        ):
+            with self.subTest(added):
+                self.tearDown()
+                self.setUp()
+                self.assertEqual(self._judge_lite(added)["grund"], "redundant")
+
+    def test_lite_a_schema_the_target_does_not_have_does_not_count(self) -> None:
+        entry = self._judge_lite(
+            "test-new PASS\n"
+            "  - type: is-json\n    value: file://../schemas/invented.json\n"
         )
-        self.assertEqual(self.judge(patch, coverage="schema-path"), ia.EXIT_KEEP)
-        (entry,) = self.journal_entries()
-        self.assertEqual(entry["verdict"], "keep")
-        self.assertEqual(entry["new_schema_refs"], ["schemas/b.json"])
+        self.assertEqual(entry["grund"], "redundant")
 
     def test_lite_d1_flakiness_beats_redundancy(self) -> None:
         # The rule is D1 ∧ D2 ∧ D3, judged in that order: a flaky duplicate
         # journals `flaky` (the poisonous property), not `redundant`.
-        self._setup_lite_world()
-        patch = self.make_candidate(
-            "flakydup",
-            CONFIG_REL,
-            BASE_CONFIG
-            + "test-geo PASS schemas/a.json\ntest-dup FLAKY schemas/a.json\n",
-        )
-        self.assertEqual(self.judge(patch, coverage="schema-path"), ia.EXIT_DISCARD)
-        self.assertEqual(self.journal_entries()[0]["grund"], "flaky")
+        self.assertEqual(self._judge_lite("test-dup FLAKY\n")["grund"], "flaky")
 
     # -- D3 mutation mode: Phase 6b -------------------------------------------
     def _setup_mutation_world(self) -> Path:
@@ -420,6 +443,12 @@ class ImproveAcceptanceTest(unittest.TestCase):
         first = mcache.read_text()
         self.assertEqual(self.baseline(coverage="mutation", mutants=mutants), 0)
         self.assertEqual(mcache.read_text(), first)  # cache hit, not recomputed
+
+        # Another pool for the same SHA: the old kill map says nothing about it.
+        (mutants / "m2.patch").rename(mutants / "m3.patch")
+        self.assertEqual(self.baseline(coverage="mutation", mutants=mutants), 0)
+        status = json.loads(mcache.read_text())["mutants"]
+        self.assertEqual(status, {"m1.patch": "killed", "m3.patch": "survived"})
 
 
 if __name__ == "__main__":

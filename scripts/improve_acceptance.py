@@ -25,11 +25,13 @@ subset of the acceptance rule:
                    kills at least one mutant that SURVIVES the existing
                    suite. A semantic duplicate of an existing assert kills
                    nothing new -> ``redundant``.
-      schema-path  D3-lite for hosts without a mutation budget (the Pi-5
-                   default): the candidate must reference at least one
-                   ``schemas/*.json`` path that no existing file under
-                   ``promptfoo/`` references. Weaker but deterministic and
-                   free of extra suite runs.
+      schema-path  D3-lite for hosts without a mutation budget: the candidate
+                   must add an ``is-json``/``contains-json`` assert against a
+                   ``schemas/*.json`` file that exists in the target and that
+                   no assert under ``promptfoo/`` uses yet. A path in a
+                   comment or a description is not an assert and does not
+                   count. Free of extra suite runs, but it can only ever keep
+                   as many candidates as the target has unused schemas.
       off          skip D3 (D1/D2 only — for incremental rollout).
 
 Two further checks are properties of the candidate itself, so they are also
@@ -86,9 +88,18 @@ EDITABLE_PREFIX = "promptfoo/"
 
 COVERAGE_MODES = ("off", "schema-path", "mutation")
 
-# D3-lite: what counts as "referencing a schema path". Matches the drift
-# detector's layout (schemas/<name>.json, incl. subdirectories).
-SCHEMA_REF_RE = re.compile(r"schemas/[A-Za-z0-9_.\-/]*\.json")
+# D3-lite: what counts as "asserting against a schema". The path has to be the
+# `value:` of an assert, on the line next to its `type:`. Matching the bare path
+# anywhere kept a candidate that consisted of one YAML comment naming a schema
+# that does not exist (measured 2026-12-26). Layout: schemas/<name>.json, incl.
+# subdirectories.
+_SCHEMA_VALUE_RE = re.compile(
+    r"""^\s*(?:-\s+)?value:\s*["']?file://[^\s"'#]*?"""
+    r"""(schemas/[A-Za-z0-9_.\-/]*\.json)["']?\s*(?:\#.*)?$"""
+)
+_SCHEMA_TYPE_RE = re.compile(
+    r"""^\s*(?:-\s+)?type:\s*["']?(?:is|contains)-json["']?\s*(?:\#.*)?$"""
+)
 
 # Runner exit codes that mean "the suite ran" (results JSON is authoritative):
 # 0 = all pass, 1 = generic failure, 100 = promptfoo's default failed-eval code.
@@ -276,6 +287,16 @@ def compute_baseline(
     runner: list[str], target_dir: Path, config: str, cache: Path, sha: str
 ) -> dict[str, bool]:
     run1, run2 = run_suite_twice(runner, target_dir, config, cache.parent, "baseline")
+    if not any(run1.values()):
+        # Twice the same zero is reproducible and still no baseline: this is
+        # what a runner without the target's Python environment looks like
+        # (measured 2026-12-26: 0 of 14 green, accepted). D2 would then have
+        # nothing green to protect, and D3 no kill to detect.
+        raise HardFail(
+            f"not one of the {len(run1)} baseline tests is green on target HEAD "
+            "— the suite does not reach the server (target environment missing? "
+            "see PROMPTFOO_PYTHON)"
+        )
     if run1 != run2:
         # The EXISTING suite is not deterministic on HEAD. That is a nightly
         # finding about the target, not a property of any candidate: abort.
@@ -345,7 +366,11 @@ def mutants_cache_path(journal: Path, sha: str) -> Path:
     return journal.parent / f"improve-mutants-{sha}.json"
 
 
-def load_mutants_baseline(cache: Path, sha: str) -> dict[str, str] | None:
+def load_mutants_baseline(
+    cache: Path, sha: str, mutants_dir: Path
+) -> dict[str, str] | None:
+    """The cached kill map, or None when it is missing, unreadable, or about
+    another pool than the one in `mutants_dir`."""
     if not cache.exists():
         return None
     try:
@@ -358,6 +383,8 @@ def load_mutants_baseline(cache: Path, sha: str) -> dict[str, str] | None:
         or data.get("target_sha") != sha
         or not isinstance(data.get("mutants"), dict)
     ):
+        return None
+    if set(data["mutants"]) != {p.name for p in list_mutants(mutants_dir)}:
         return None
     return {str(k): str(v) for k, v in data["mutants"].items()}
 
@@ -460,30 +487,45 @@ def _added_lines(patch: Path) -> str:
     )
 
 
+def schema_assert_refs(text: str) -> set[str]:
+    """Schema paths used by an is-json/contains-json assert in `text`."""
+    lines = text.splitlines()
+    refs: set[str] = set()
+    for i, line in enumerate(lines):
+        m = _SCHEMA_VALUE_RE.match(line)
+        if m and any(_SCHEMA_TYPE_RE.match(n) for n in lines[max(i - 1, 0) : i + 2]):
+            refs.add(m.group(1))
+    return refs
+
+
 def existing_schema_refs(target_dir: Path) -> set[str]:
     refs: set[str] = set()
     root = target_dir / EDITABLE_PREFIX
     if root.is_dir():
-        for f in root.rglob("*"):
-            if not f.is_file():
+        for f in root.rglob("*.y*ml"):
+            if not f.is_file() or "node_modules" in f.parts:
                 continue
             try:
-                refs.update(SCHEMA_REF_RE.findall(f.read_text(encoding="utf-8")))
+                refs.update(schema_assert_refs(f.read_text(encoding="utf-8")))
             except (OSError, UnicodeDecodeError):
                 continue  # binary / unreadable — cannot carry an assert
     return refs
 
 
 def d3_schema_path(target_dir: Path, candidate: Path) -> list[str]:
-    """D3-lite: the candidate must reference a schemas/*.json path that no
-    existing file under promptfoo/ references. Returns the new refs."""
-    added = set(SCHEMA_REF_RE.findall(_added_lines(candidate)))
-    new = sorted(added - existing_schema_refs(target_dir))
+    """D3-lite: the candidate must assert against an existing schemas/*.json
+    that no assert under promptfoo/ uses yet. Returns the new refs."""
+    added = schema_assert_refs(_added_lines(candidate))
+    new = sorted(
+        ref
+        for ref in added - existing_schema_refs(target_dir)
+        if (target_dir / ref).is_file()
+    )
     if not new:
         raise Discard(
             "redundant",
-            "adds no schema path that the existing suite does not already "
-            "reference (D3-lite; use --coverage-mode mutation for the strong check)",
+            "adds no assert against an existing schema that the suite does not "
+            "already use (D3-lite; use --coverage-mode mutation for the strong check)",
         )
     return new
 
@@ -522,7 +564,7 @@ def cmd_baseline(args: argparse.Namespace) -> int:
         # loop pays for it once per target SHA, not inside the first judgement.
         if args.coverage_mode == "mutation":
             mcache = mutants_cache_path(journal, sha)
-            status = load_mutants_baseline(mcache, sha)
+            status = load_mutants_baseline(mcache, sha, Path(args.mutants_dir))
             if status is None:
                 status = compute_mutants_baseline(
                     runner,
@@ -621,7 +663,7 @@ def cmd_judge(args: argparse.Namespace) -> int:
             entry["new_schema_refs"] = d3_schema_path(target_dir, patch)
         elif args.coverage_mode == "mutation":
             mcache = mutants_cache_path(journal, sha)
-            status = load_mutants_baseline(mcache, sha)
+            status = load_mutants_baseline(mcache, sha, Path(args.mutants_dir))
             if status is None:
                 status = compute_mutants_baseline(
                     runner,
