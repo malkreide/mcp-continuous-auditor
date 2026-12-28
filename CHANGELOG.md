@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — "Schedule health" no longer counts its own earlier failure
+
+The daily job lists every scheduled workflow whose last run failed, and it is
+one of them. Once red, it found itself red the next day: on 27.12.2026 its own
+row read `last_not_successful, repeated_failure`. It could not have turned
+green again, even with every other workflow repaired.
+
+* The job now leaves out its own `failure`, and only that: the sweep that
+  reads it has just looked at everything again. A missing, late, cancelled or
+  timed-out run of its own is still an alert.
+* It knows itself by `GITHUB_WORKFLOW_REF`. A sweep outside Actions judges the
+  job like any other workflow.
+
+### Changed — the test lock moves to fastmcp 4.2.11
+
+`lock-drift` was red since 21.12.2026: the lock pinned 4.2.9. Resolved with
+`python scripts/lint_hashes.py compile --upgrade-package fastmcp`; only
+`fastmcp` and `fastmcp-slim` move.
+
 ### Fixed — a named tool the shipped artifact does not list is a finding, not a silent skip
 
 With a tool named (`--tool`; `SHIPPED_TOOL` in the nightly), `shipped_probe.py`

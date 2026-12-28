@@ -133,6 +133,49 @@ class Health(unittest.TestCase):
         )
         self.assertFalse(sh.evaluate("active", [run(0), *runs], 36, NOW)["alerts"])
 
+    def test_own_failure_is_not_a_finding(self) -> None:
+        """Counted, the job's own red would keep it red after all else is green."""
+        failed = [run(1, "failure"), run(25, "failure")]
+
+        def fetch(url: str) -> Any:
+            return {"workflow_runs": failed} if "/runs?" in url else self.fetch(url)
+
+        for own, findings in [
+            ((REPO, "test.yml"), 0),
+            ((REPO, "other.yml"), 1),
+            (("example/other", "test.yml"), 1),
+            (None, 1),
+        ]:
+            with self.subTest(own=own):
+                report = sh.sweep([REPO], fetch, NOW, own)
+                self.assertEqual(report["findings"], findings)
+                self.assertFalse(report["incomplete"])
+
+    def test_own_workflow_is_still_watched(self) -> None:
+        def alerts(state: str, runs: list[dict[str, Any]]) -> list[str]:
+            found: list[str] = sh.evaluate(state, runs, 36, NOW, own=True)["alerts"]
+            return found
+
+        self.assertEqual(alerts("active", [run(50, "failure")]), ["overdue"])
+        self.assertEqual(alerts("active", []), ["no_schedule_run"])
+        self.assertIn("disabled_manually", alerts("disabled_manually", [run(1)]))
+        for result in ["timed_out", "cancelled", "skipped"]:
+            with self.subTest(result=result):
+                self.assertIn("last_not_successful", alerts("active", [run(1, result)]))
+        self.assertIn(
+            "repeated_failure",
+            alerts("active", [run(1, "timed_out"), run(25, "timed_out")]),
+        )
+
+    def test_running_workflow(self) -> None:
+        self.assertEqual(
+            sh.running_workflow(f"{REPO}/.github/workflows/test.yml@refs/heads/main"),
+            (REPO, "test.yml"),
+        )
+        for ref in [None, "", "test.yml", f"{REPO}/.github/workflows/test.yml"]:
+            with self.subTest(ref=ref):
+                self.assertIsNone(sh.running_workflow(ref))
+
     def test_in_progress_cannot_hide_stalled_run(self) -> None:
         active = {**run(1), "status": "in_progress"}
         self.assertIn(

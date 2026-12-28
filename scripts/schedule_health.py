@@ -38,8 +38,23 @@ def age(stamp: str, now: datetime) -> float:
     return (now - datetime.fromisoformat(stamp)).total_seconds() / 3600
 
 
-def evaluate(state: str, runs: list[Row], limit: int, now: datetime) -> Row:
-    """A manual run cannot cover a missing schedule. A skipped run is not success."""
+def running_workflow(ref: str | None) -> tuple[str, str] | None:
+    """Repository and file of the workflow this runs in, from GITHUB_WORKFLOW_REF."""
+    match = re.fullmatch(r"([^/]+/[^/]+)/\.github/workflows/([^/@]+)@.+", ref or "")
+    return (match[1], match[2]) if match else None
+
+
+def evaluate(
+    state: str, runs: list[Row], limit: int, now: datetime, own: bool = False
+) -> Row:
+    """A manual run cannot cover a missing schedule. A skipped run is not success.
+
+    `own` marks the workflow doing the asking. Its `failure` only says that an
+    earlier sweep found something, and this sweep has just looked again. Counted,
+    it would be a finding by itself and keep the job red for good. A missing,
+    late, cancelled or timed-out run of its own still counts.
+    """
+    ignored = {"failure"} if own else set()
     alerts: list[str] = []
     if state != "active":
         alerts.append(state)
@@ -55,9 +70,9 @@ def evaluate(state: str, runs: list[Row], limit: int, now: datetime) -> Row:
     elif done:
         if age(done[0]["created_at"], now) > limit and "overdue" not in alerts:
             alerts.append("completion_overdue")
-        if done[0]["conclusion"] != "success":
+        if done[0]["conclusion"] not in {"success"} | ignored:
             alerts.append("last_not_successful")
-        if len(done) >= 2 and all(x["conclusion"] in BAD for x in done[:2]):
+        if len(done) >= 2 and all(x["conclusion"] in BAD - ignored for x in done[:2]):
             alerts.append("repeated_failure")
     return {
         "state": state,
@@ -84,7 +99,9 @@ def validate_repo(repo: str) -> None:
         raise ValueError("invalid repository")
 
 
-def inspect_repo(repo: str, get: Fetch, now: datetime) -> Row:
+def inspect_repo(
+    repo: str, get: Fetch, now: datetime, own: tuple[str, str] | None = None
+) -> Row:
     validate_repo(repo)
     root = API + repo
     info = get(root)
@@ -140,7 +157,7 @@ def inspect_repo(repo: str, get: Fetch, now: datetime) -> Row:
             url = root + "/actions/workflows/" + urllib.parse.quote(name, safe="")
             wf = get(url)
             runs = get(url + "/runs?event=schedule&per_page=10")["workflow_runs"]
-            result = evaluate(wf["state"], runs, limit, now)
+            result = evaluate(wf["state"], runs, limit, now, own=(repo, name) == own)
             result.update(
                 cron=cron,
                 dispatch="workflow_dispatch" in events,
@@ -165,13 +182,18 @@ def inspect_repo(repo: str, get: Fetch, now: datetime) -> Row:
     }
 
 
-def sweep(repos: list[str], get: Fetch, now: datetime) -> Row:
+def sweep(
+    repos: list[str],
+    get: Fetch,
+    now: datetime,
+    own: tuple[str, str] | None = None,
+) -> Row:
     if not repos:
         raise ValueError("no targets")
     rows: list[Row] = []
     for repo in sorted(set(repos)):
         try:
-            rows.append(inspect_repo(repo, get, now))
+            rows.append(inspect_repo(repo, get, now, own))
         except Exception as exc:
             rows.append(
                 {
@@ -208,6 +230,7 @@ def main() -> int:
         [r for r, _ in targets] + args.include,
         lambda url: pr_health._get(url, token),
         datetime.now(UTC),
+        running_workflow(os.environ.get("GITHUB_WORKFLOW_REF")),
     )
     report.update(manifest_total=total, omitted=omissions)
     args.json_out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
