@@ -90,7 +90,9 @@ def budget(cron: str) -> int:
     if re.fullmatch(r"\d+ \d+ \* \* \*", cron):
         return 36
     if cron == "*/10 * * * *":
-        return 2
+        # GitHub drops most ten-minute slots: 2.8 to 25 h between real starts
+        # (telegram-intake, 99 gaps up to 2026-12-28). A tighter limit never clears.
+        return 36
     raise ValueError(f"unsupported frequency: {cron}")
 
 

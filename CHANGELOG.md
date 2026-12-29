@@ -38,6 +38,13 @@ in it showed what would have come next.
 * **An open circuit breaker is reported as one.** The run did stop, but said
   "preflight errored (exit 0)".
 
+### Changed — "Schedule health" allows a ten-minute schedule 36 hours
+
+`telegram-intake.yml` asks for a run every ten minutes and was `overdue` after
+2 hours. GitHub started it 2.8 to 25 hours apart in all 99 gaps measured up to
+2026-12-28, so the alert could never clear. The limit is now 36 hours, as for
+daily schedules. This changes only the alert, not how often Telegram is polled.
+
 ### Fixed — "Schedule health" no longer counts its own earlier failure
 
 The daily job lists every scheduled workflow whose last run failed, and it is
