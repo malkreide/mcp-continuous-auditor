@@ -39,8 +39,16 @@
 #                        promptfoo/promptfooconfig.determ.yaml)
 #   IMPROVE_MAX_ITER     iterations ceiling (default: 10)
 #   IMPROVE_MAX_KEEPS    keeps ceiling per run — suite-bloat guard (default: 5)
-#   IMPROVE_COVERAGE_MODE  D3 mode: schema-path (default) | mutation | off
-#   IMPROVE_MUTANTS_DIR  mutant pool (required for mutation mode)
+#   IMPROVE_COVERAGE_MODE  D3 mode: mutation (default) | schema-path | off.
+#                        schema-path keeps at most one candidate per schema the
+#                        suite does not use yet — for a target with none, nothing.
+#   IMPROVE_MUTANTS_DIR  mutant pool for mutation mode. Unset: generated from the
+#                        target's src/ (make_mutants.py).
+#   IMPROVE_MUTANTS_MAX  size of the generated pool (default: 16). Every mutant
+#                        costs one suite run per target commit, every surviving
+#                        one up to one more per candidate.
+#   PROMPTFOO_PYTHON     interpreter the suite's provider runs under (default: the
+#                        target's own .venv, synced here from its uv.lock).
 #   IMPROVE_BRANCH       branch name (default: improve/<YYYY-MM-DD>)
 #   IMPROVE_PUBLISH      1 = push branch + open draft PR (needs GITHUB_TOKEN);
 #                        default 0 — report only.
@@ -61,7 +69,8 @@ IMPROVE_RUNNER="${IMPROVE_RUNNER:-${HERE}/run-determ-eval.sh}"
 IMPROVE_CONFIG="${IMPROVE_CONFIG:-promptfoo/promptfooconfig.determ.yaml}"
 IMPROVE_MAX_ITER="${IMPROVE_MAX_ITER:-10}"
 IMPROVE_MAX_KEEPS="${IMPROVE_MAX_KEEPS:-5}"
-IMPROVE_COVERAGE_MODE="${IMPROVE_COVERAGE_MODE:-schema-path}"
+IMPROVE_COVERAGE_MODE="${IMPROVE_COVERAGE_MODE:-mutation}"
+IMPROVE_MUTANTS_MAX="${IMPROVE_MUTANTS_MAX:-16}"
 IMPROVE_BRANCH="${IMPROVE_BRANCH:-improve/$(date +%Y-%m-%d)}"
 IMPROVE_PUBLISH="${IMPROVE_PUBLISH:-0}"
 
@@ -106,13 +115,13 @@ budget_record() {  # budget_record <exit-code> <tokens>
 command -v git >/dev/null || hard_fail "git not found"
 command -v python3 >/dev/null || hard_fail "python3 not found"
 [ -n "${WRITER_CMD:-}" ] || hard_fail "WRITER_CMD is not set — the loop needs a proposal command"
-if [ "${IMPROVE_COVERAGE_MODE}" = "mutation" ] && [ -z "${IMPROVE_MUTANTS_DIR:-}" ]; then
-  hard_fail "IMPROVE_COVERAGE_MODE=mutation requires IMPROVE_MUTANTS_DIR"
-fi
 
 # --- 0) budget guard preflight (breaker on the improve-own state) --------------
 if [ "${BUDGET_GUARD}" != "0" ] && [ "${BUDGET_GUARD}" != "off" ]; then
-  if ! python3 "${HERE}/budget_guard.py" preflight --target "${TARGET_REPO}"; then
+  # Not `if ! ...`: inside that branch $? is the status of the negation, always 0.
+  if python3 "${HERE}/budget_guard.py" preflight --target "${TARGET_REPO}"; then
+    : # breaker closed / half-open trial — proceed.
+  else
     pf_rc=$?
     [ "${pf_rc}" -eq 75 ] && hard_fail "budget guard: circuit OPEN — improve run skipped"
     hard_fail "budget guard preflight errored (exit ${pf_rc})"
@@ -134,14 +143,36 @@ else
     || hard_fail "TARGET_REF '${TARGET_REF}' not found in the target"
   base_ref="${TARGET_REF}"
 fi
-git -C "${src_dir}" checkout --quiet -B "${IMPROVE_BRANCH}" "${base_ref}" \
+# --force + clean: a run killed mid-judgement (cron timeout) leaves a mutant or a
+# candidate applied in this checkout, and the next baseline would measure that.
+git -C "${src_dir}" checkout --quiet --force -B "${IMPROVE_BRANCH}" "${base_ref}" \
   || hard_fail "could not cut branch ${IMPROVE_BRANCH} from ${base_ref}"
+git -C "${src_dir}" clean -fdq -- promptfoo/ \
+  || hard_fail "could not clean promptfoo/ in the checkout"
 git -C "${src_dir}" config user.email >/dev/null 2>&1 \
   || git -C "${src_dir}" config user.email "improve-loop@localhost"
 git -C "${src_dir}" config user.name >/dev/null 2>&1 \
   || git -C "${src_dir}" config user.name "improve-loop"
 sha="$(git -C "${src_dir}" rev-parse --short HEAD)"
 echo "==> ${TARGET_REPO} @ ${base_ref} (${sha}) -> ${IMPROVE_BRANCH}"
+
+# The suite's provider imports the target's server, so it needs the target's
+# environment. Without it every test is red. --frozen: install what the target
+# committed and leave its uv.lock alone.
+if [ -z "${PROMPTFOO_PYTHON:-}" ] && [ -f "${src_dir}/pyproject.toml" ]; then
+  command -v uv >/dev/null || hard_fail "uv not found (needed for the target's environment)"
+  echo "==> uv sync (target environment)"
+  ( cd "${src_dir}" && uv sync --quiet --frozen --all-extras ) \
+    || hard_fail "uv sync of the target failed"
+  export PROMPTFOO_PYTHON="${src_dir}/.venv/bin/python"
+fi
+
+if [ "${IMPROVE_COVERAGE_MODE}" = "mutation" ] && [ -z "${IMPROVE_MUTANTS_DIR:-}" ]; then
+  IMPROVE_MUTANTS_DIR="${work_dir}/mutants"
+  python3 "${HERE}/make_mutants.py" --target-dir "${src_dir}" \
+    --out "${IMPROVE_MUTANTS_DIR}" --max "${IMPROVE_MUTANTS_MAX}" \
+    || hard_fail "no mutant pool could be generated from the target's src/"
+fi
 
 # --- 2) baseline (clean suite + mutation kill map, cached per SHA) -------------
 judge_args=(
@@ -152,14 +183,33 @@ judge_args=(
 [ -n "${IMPROVE_MUTANTS_DIR:-}" ] && judge_args+=(--mutants-dir "${IMPROVE_MUTANTS_DIR}")
 
 python3 "${HERE}/improve_acceptance.py" --journal "${journal}" baseline "${judge_args[@]}" \
-  || hard_fail "baseline not reproducible / not computable — fix the existing suite first"
+  || hard_fail "baseline not reproducible / not computable (reason: the IMPROVE line above)"
 
 # --- 3) the loop: propose -> judge -> keep/discard ------------------------------
 journal_offset=0
 [ -f "${journal}" ] && journal_offset="$(wc -l < "${journal}")"
 keeps=0
 
+# What D3 measures, for the writer: which changes to the target the suite lets
+# through. A writer that does not know them hits one by luck (measured
+# 2026-12-28: a sound new test, still `redundant`).
+survivors="${work_dir}/survivors.diff"
+rm -f "${survivors}"
+[ "${IMPROVE_COVERAGE_MODE}" = "mutation" ] && export IMPROVE_SURVIVORS="${survivors}"
+
 for i in $(seq 1 "${IMPROVE_MAX_ITER}"); do
+  if [ "${IMPROVE_COVERAGE_MODE}" = "mutation" ]; then
+    # Cached per target commit, so this only computes something after a keep.
+    python3 "${HERE}/improve_acceptance.py" --journal "${journal}" baseline \
+      "${judge_args[@]}" --survivors-out "${survivors}" \
+      || hard_fail "baseline not computable before iteration ${i}"
+    if [ ! -s "${survivors}" ]; then
+      [ "${keeps}" -gt 0 ] \
+        || hard_fail "the suite already kills the whole mutant pool — raise IMPROVE_MUTANTS_MAX"
+      echo "==> no surviving mutant left — ending loop"
+      break
+    fi
+  fi
   patch="${work_dir}/candidate-${i}.patch"
   rm -f "${patch}" "${patch}.tokens"
   echo "==> iteration ${i}/${IMPROVE_MAX_ITER}: writer proposal"
@@ -186,10 +236,14 @@ for i in $(seq 1 "${IMPROVE_MAX_ITER}"); do
       # the plan demands the path check be enforced before EVERY commit.
       outside="$(git -C "${src_dir}" apply --numstat "${patch}" | cut -f3 | grep -v '^promptfoo/' || true)"
       [ -z "${outside}" ] || { budget_record 1 "${tokens}"; hard_fail "keep touches files outside promptfoo/: ${outside}"; }
-      git -C "${src_dir}" apply "${patch}" \
+      # --index stages exactly the candidate. `git add promptfoo/` would also
+      # commit whatever the runner left there (node_modules, caches).
+      # Refresh first: the judge applied and reverted the patch, so the file's
+      # timestamps no longer match the index even though its content does.
+      git -C "${src_dir}" update-index -q --refresh || true
+      git -C "${src_dir}" apply --index "${patch}" \
         || { budget_record 1 "${tokens}"; hard_fail "kept candidate no longer applies"; }
-      git -C "${src_dir}" add -A -- promptfoo/ \
-        && git -C "${src_dir}" commit --quiet -m "improve: candidate-${i} (kept by D1-D3)" \
+      git -C "${src_dir}" commit --quiet -m "improve: candidate-${i} (kept by D1-D3)" \
         || { budget_record 1 "${tokens}"; hard_fail "commit of kept candidate failed"; }
       keeps=$((keeps + 1))
       budget_record 0 "${tokens}"

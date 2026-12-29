@@ -207,6 +207,9 @@ Covers:
 - `test_improve_loop_support.py` — report aggregation (keep/discard tallies,
   skip-lines run isolation, hard-fail outcome) and idempotent draft-PR
   publishing with an injected GitHub opener.
+- `test_make_mutants.py` — the mutant pool (`scripts/make_mutants.py`): each
+  operator flip, byte offsets, nothing at module level or in a `while`, every
+  patch applies, same source gives the same pool, spread over the files.
 - `test_improve_acceptance.py` — the Phase-6 acceptance harness
   (`scripts/improve_acceptance.py`): a valid candidate is kept, a flaky one
   (D1) and a red-on-HEAD one (D2) are discarded, out-of-scope/invalid patches

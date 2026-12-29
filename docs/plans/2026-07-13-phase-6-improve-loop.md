@@ -150,6 +150,16 @@ der Journalgrund `redundant` lautet.
 > bestehenden Dateien unter `promptfoo/`. Reihenfolge bleibt D1 → D2 → D3
 > (ein flakiges Duplikat journaliert `flaky`, nicht `redundant`).
 
+> **Korrektur 28.12.2026** nach dem ersten Probelauf gegen das echte Target:
+> D3-lite suchte den Schema-Pfad irgendwo in den neuen Zeilen und behielt so
+> einen Kandidaten, der nur aus einem YAML-Kommentar mit erfundenem Pfad bestand.
+> Gezählt wird jetzt nur ein `is-json`/`contains-json`-Assert gegen eine Datei,
+> die im Target existiert. Das Target hat aber nur ein Schema, und das ist schon
+> benutzt: D3-lite kann dort nichts behalten. `improve-loop.sh` nimmt deshalb
+> neu den Modus `mutation` und erzeugt den Pool selbst (`scripts/make_mutants.py`,
+> höchstens 16 Mutanten). Eine Baseline ohne einen einzigen grünen Test ist ein
+> Hard-Fail.
+
 ### 6c — Writer-Loop + Cron + PR
 
 ```text
