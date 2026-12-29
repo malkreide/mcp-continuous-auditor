@@ -118,7 +118,7 @@ class Health(unittest.TestCase):
         for cron, limit in [
             ("17 3 * * *", 36),
             ("13 4 * * 1", 192),
-            ("*/10 * * * *", 2),
+            ("*/10 * * * *", 36),
         ]:
             self.assertEqual(sh.budget(cron), limit)
             self.assertFalse(sh.evaluate("active", [run(limit)], limit, NOW)["alerts"])

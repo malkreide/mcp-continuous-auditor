@@ -39,9 +39,11 @@ in the audit environment.
 
 The reader checks every workflow on the default branch, including mixed
 CI and scheduled workflows. It recognises one daily, weekly or ten-minute
-schedule per file with respective limits of 36, 192 and 2 hours. Multiple
-or unknown schedules require review. The daily sampling frequency is not a
-two-hour response guarantee. The JSON includes per-workflow status, latest
+schedule per file with respective limits of 36, 192 and 36 hours. The
+ten-minute limit follows what GitHub delivers, not what the cron asks for:
+`telegram-intake.yml` started 2.8 to 25 hours apart over 99 gaps up to
+2026-12-28, so the earlier limit of 2 hours was always exceeded. Multiple
+or unknown schedules require review. The JSON includes per-workflow status, latest
 start, latest completed result and URL. Protect the report as inventory.
 
 ## Optional expectation in each target
