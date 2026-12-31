@@ -5,12 +5,15 @@ from __future__ import annotations
 import base64
 import json
 import sys
+import tempfile
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import pr_health  # noqa: E402
 import schedule_health as sh  # noqa: E402
 import schedule_recovery as recovery  # noqa: E402
 
@@ -222,3 +225,172 @@ class Health(unittest.TestCase):
             recovery.plan(REPO, "test.yml", "dispatch", fetch, NOW)
         with self.assertRaises(ValueError):
             recovery.plan(REPO, "../x.yml", "dispatch", fetch, NOW)
+
+
+TODAY = NOW.date()
+
+
+def outage(**changes: Any) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "repo": REPO,
+        "workflow": "test.yml",
+        "reason": "source is down",
+        "issue": f"https://github.com/{REPO}/issues/1",
+        "reviewed": TODAY,
+        "until": TODAY + timedelta(days=14),
+    }
+    return {**entry, **changes}
+
+
+def toml(*entries: dict[str, Any]) -> str:
+    return "".join(
+        "[[outage]]\n"
+        + "".join(
+            f"{k} = {json.dumps(v) if isinstance(v, str) else v}\n"
+            for k, v in entry.items()
+        )
+        for entry in entries
+    )
+
+
+class KnownOutages(unittest.TestCase):
+    def report(
+        self, runs: list[dict[str, Any]], state: str = "active", **changes: Any
+    ) -> dict[str, Any]:
+        check = sh.evaluate(state, runs, 36, NOW)
+        report: dict[str, Any] = {
+            "repositories": [{"repo": REPO, "checks": {"test.yml": check}}],
+            "findings": int(bool(check["alerts"])),
+            "incomplete": False,
+        }
+        sh.apply_outages(report, [outage(**changes)], TODAY)
+        return report
+
+    def check(self, report: dict[str, Any]) -> dict[str, Any]:
+        found: dict[str, Any] = report["repositories"][0]["checks"]["test.yml"]
+        return found
+
+    def read(self, text: str) -> list[dict[str, Any]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "outages.toml"
+            path.write_text(text, encoding="utf-8")
+            found: list[dict[str, Any]] = sh.read_outages(path, TODAY)
+            return found
+
+    def test_listed_failure_is_shown_but_not_a_finding(self) -> None:
+        report = self.report([run(1, "failure"), run(25, "failure")])
+        self.assertEqual((report["findings"], report["known"]), (0, 1))
+        self.assertFalse(report["incomplete"])
+        self.assertEqual(
+            self.check(report)["known"], ["last_not_successful", "repeated_failure"]
+        )
+        line = sh.outage_line(self.check(report)) or ""
+        for part in ["KNOWN OUTAGE", "2027-01-08", "source is down", "/issues/1"]:
+            self.assertIn(part, line)
+
+    def test_alert_returns_the_day_after(self) -> None:
+        failed = [run(1, "failure")]
+        last_day = self.report(failed, until=TODAY)
+        self.assertEqual(last_day["findings"], 0)
+        after = self.report(failed, until=TODAY - timedelta(days=1))
+        self.assertEqual((after["findings"], after["known"]), (1, 0))
+        self.assertIn("expired", sh.outage_line(self.check(after)) or "")
+
+    def test_only_a_plain_failure_is_excused(self) -> None:
+        for alert, state, runs in [
+            ("overdue", "active", [run(50, "failure")]),
+            ("no_schedule_run", "active", []),
+            ("disabled_manually", "disabled_manually", [run(1, "failure")]),
+            ("last_not_successful", "active", [run(1, "timed_out")]),
+            ("last_not_successful", "active", [run(1, "cancelled")]),
+        ]:
+            with self.subTest(alert=alert, runs=runs):
+                report = self.report(runs, state)
+                self.assertEqual(report["findings"], 1)
+                self.assertEqual(self.check(report)["alerts"], [alert])
+
+    def test_other_workflow_stays_red(self) -> None:
+        report = self.report([run(1, "failure")], workflow="other.yml")
+        self.assertEqual((report["findings"], report["known"]), (1, 0))
+        self.assertTrue(report["incomplete"])
+        self.assertEqual(report["unmatched_outages"], [f"{REPO} other.yml"])
+
+    def test_recovered_source_asks_for_removal(self) -> None:
+        report = self.report([run(1)])
+        self.assertEqual((report["findings"], report["known"]), (0, 0))
+        self.assertIn("remove its entry", sh.outage_line(self.check(report)) or "")
+
+    def test_faulty_list_is_refused(self) -> None:
+        self.assertEqual(self.read(toml(outage())), [outage()])
+        self.assertEqual(self.read(""), [])
+        missing = outage()
+        del missing["issue"]
+        for name, text in {
+            "too long": toml(outage(until=TODAY + timedelta(days=15))),
+            "backwards": toml(outage(until=TODAY - timedelta(days=1))),
+            "future review": toml(
+                outage(
+                    reviewed=TODAY + timedelta(days=1),
+                    until=TODAY + timedelta(days=2),
+                )
+            ),
+            "text date": toml(outage(until="2027-01-01")),
+            "date-time": toml(outage()).replace(
+                f"until = {TODAY + timedelta(days=14)}", "until = 2027-01-08T00:00:00"
+            ),
+            "missing issue": toml(missing),
+            "foreign issue": toml(outage(issue="https://github.com/a/b/issues/1")),
+            "empty reason": toml(outage(reason=" ")),
+            "twice": toml(outage(), outage()),
+            "wrong table": toml(outage()).replace("[[outage]]", "[[outages]]"),
+            "broken TOML": "[[outage",
+        }.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                self.read(text)
+
+    def test_committed_list_and_its_use(self) -> None:
+        """The dates are judged by the job each day, not by this test."""
+        root = Path(__file__).resolve().parents[1]
+        path = root / "known-outages.toml"
+        sh.read_outages(path, date(9999, 1, 1))
+        workflow = (root / ".github/workflows/schedule-health.yml").read_text("utf-8")
+        self.assertIn("--known-outages known-outages.toml", workflow)
+
+    def test_exit_code(self) -> None:
+        def main(*extra: str) -> int:
+            check = sh.evaluate("active", [run(1, "failure")], 36, NOW)
+            check["url"] = "https://github.com/example"
+            swept = {
+                "repositories": [{"repo": REPO, "checks": {"test.yml": check}}],
+                "findings": 1,
+                "workflows": 1,
+                "incomplete": False,
+            }
+            argv = ["x", "--manifest", "m", "--json-out", str(tmp / "o"), *extra]
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.dict("os.environ", {"GITHUB_TOKEN": "test"}),
+                mock.patch.object(
+                    pr_health, "read_manifest", return_value=(1, [(REPO, "")], [])
+                ),
+                mock.patch.object(sh, "sweep", return_value=swept),
+                mock.patch("sys.stdout"),
+                mock.patch("sys.stderr"),
+            ):
+                code: int = sh.main()
+                return code
+
+        with tempfile.TemporaryDirectory() as folder:
+            tmp = Path(folder)
+            today = datetime.now(UTC).date()
+            listed = tmp / "listed.toml"
+            listed.write_text(
+                toml(outage(reviewed=today, until=today + timedelta(days=1))), "utf-8"
+            )
+            self.assertEqual(main(), 1)
+            self.assertEqual(main("--known-outages", str(listed)), 0)
+            listed.write_text(toml(outage(workflow="gone.yml")), "utf-8")
+            self.assertEqual(main("--known-outages", str(listed)), 2)
+            with self.assertRaises(SystemExit) as faulty:
+                main("--known-outages", str(tmp / "absent.toml"))
+            self.assertEqual(faulty.exception.code, 2)

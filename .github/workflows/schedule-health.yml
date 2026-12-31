@@ -35,7 +35,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.PORTFOLIO_READ_TOKEN }}
         run: |
           set -eo pipefail
-          python scripts/schedule_health.py --manifest manifest.json --json-out schedule-health.json | tee -a "$GITHUB_STEP_SUMMARY"
+          python scripts/schedule_health.py --manifest manifest.json --known-outages known-outages.toml --json-out schedule-health.json | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
