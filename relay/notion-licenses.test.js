@@ -61,6 +61,41 @@ test('custom release family excludes client packages', async () => {
   assert.deepEqual((await monitor(io, cfg)).alerts[0].flags, ['GitHub server-v1.9.1']);
 });
 
+test('a historical tag that is no triple does not hide a newer release', async () => {
+  const {cfg, io, releases, tag} = fixture();
+  releases.unshift(tag('v1.10.0'), tag('v1.8'));
+  const r = await monitor(io, cfg);
+  assert.deepEqual(r.alerts[0].flags, ['GitHub v1.10.0']);
+  assert.deepEqual(r.failures, []);
+});
+
+test('an unsupported tag as the newest release is a failure, not silence', async () => {
+  const {cfg, io, releases, tag} = fixture();
+  releases.unshift(tag('v2.0'), tag('v1.10.0'));
+  const r = await monitor(io, cfg);
+  assert.deepEqual(r.alerts[0].flags, ['GitHub v1.10.0']);
+  assert.deepEqual(r.failures, [['Demo', 'GitHub']]);
+  assert.equal(r.ok, false);
+});
+
+test('scoped npm names reach the registry, other odd names do not', async () => {
+  const {cfg, io, target, pkg} = fixture();
+  const urls = [];
+  io.registry = async ({url}) => { urls.push(url); return pkg; };
+  pkg.name = '@vendor/server';
+  pkg.version = '1.11.0';
+  target.packages = [['npm','@vendor/server','MIT']];
+  const r = await monitor(io, cfg);
+  assert.deepEqual(r.failures, []);
+  assert.deepEqual(r.alerts[0].flags, ['npm 1.11.0']);
+  assert.deepEqual(urls, ['https://registry.npmjs.org/@vendor%2Fserver/latest']);
+  for (const p of [['PyPI','@vendor/server'], ['npm','vendor/server'], ['npm','@vendor/../x'], ['npm','@/x']]) {
+    target.packages = [p];
+    assert.deepEqual((await monitor(io, cfg)).failures, [['Demo', p[0]]]);
+  }
+  assert.equal(urls.length, 1);
+});
+
 test('license drift and package-only updates are independent signals', async () => {
   const {cfg, io, meta, pkg} = fixture();
   meta.license.spdx_id = 'ISC';

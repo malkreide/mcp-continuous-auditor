@@ -107,11 +107,14 @@ function version(tag) {
 function releaseFields(release, slug, row) {
   const tag = release.tag_name;
   const next = version(tag);
+  // `slug` is lowercase, html_url carries the canonical casing. The tag stays exact.
+  const base = 'https://github.com/' + slug + '/releases/tag/';
+  const link = String(release.html_url);
   requireThat(release.draft === false && release.prerelease === false &&
     typeof release.published_at === 'string' &&
     /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(release.published_at) &&
     new Date(release.published_at).toISOString().replace('.000Z', 'Z') === release.published_at &&
-    release.html_url === 'https://github.com/' + slug + '/releases/tag/' + tag,
+    link.slice(0, base.length).toLowerCase() === base && link.slice(base.length) === tag,
     'Invalid stable release or mismatched origin');
   const day = release.published_at.slice(0, 10);
   if (row[DAY]) requireThat(row[DAY] <= day, 'Publication date would go backwards');

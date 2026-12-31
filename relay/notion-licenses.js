@@ -9,6 +9,10 @@ const DAY = 'date:Lizenz zuletzt geprüft:start';
 const URL_KEY = 'GitHub URL';
 const FIELDS = ['Server Name', URL_KEY, 'License', BASE, SOURCE, 'Lizenz zuletzt geprüft', NOTE];
 const VER = /^\d{1,8}\.\d{1,8}\.\d{1,8}$/;
+const PACKAGE = {
+  npm: /^(?:@[a-z0-9][a-z0-9._-]{0,100}\/)?[a-z0-9][a-z0-9._-]{0,100}$/i,
+  PyPI: /^[a-z0-9][a-z0-9._-]{0,100}$/i
+};
 const SPDX = /^[a-z0-9.+-]{1,80}$/i;
 
 function check(ok, message) {
@@ -89,6 +93,7 @@ async function github(io, t, flags) {
   const items = await read('/releases?per_page=30');
   check(Array.isArray(items), 'releases');
   let best = null;
+  let newest = null;
   for (const release of items) {
     if (release.draft === true || release.prerelease === true) continue;
     const tag = release.tag_name;
@@ -98,17 +103,22 @@ async function github(io, t, flags) {
     const prefix = t.prefix ?? 'v';
     if (!tag.startsWith(prefix)) continue;
     const version = tag.slice(prefix.length);
+    newest ??= version;
+    // A historical `v1.8` cannot be compared and must not hide the rest.
+    if (!VER.test(version)) continue;
     if (newer(version, best)) best = version;
   }
   if (!best && (t.expectRelease || items.length >= 30)) throw Error('release coverage');
   if (best && newer(best, t.version)) flags.push('GitHub ' + (t.prefix ?? 'v') + best);
   if (best && t.expectRelease && t.version && newer(t.version, best)) throw Error('older release');
+  // Releases arrive newest first. If the newest one cannot be compared, say so.
+  if (newest !== null && !VER.test(newest)) throw Error('unsupported version');
 }
 
 async function registry(io, p, t, flags) {
   const [kind, name, expected] = p;
-  check(['npm','PyPI'].includes(kind) && /^[a-z0-9][a-z0-9._-]{0,100}$/i.test(name), 'package config');
-  const url = kind === 'npm' ? 'https://registry.npmjs.org/' + name + '/latest' :
+  check(Object.hasOwn(PACKAGE, kind) && PACKAGE[kind].test(name), 'package config');
+  const url = kind === 'npm' ? 'https://registry.npmjs.org/' + name.replace('/', '%2F') + '/latest' :
     'https://pypi.org/pypi/' + name + '/json';
   const raw = await io.registry({kind, name, url});
   const info = kind === 'npm' ? raw : raw?.info;
