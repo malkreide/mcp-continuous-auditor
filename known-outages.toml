@@ -1,0 +1,53 @@
+# Known outages of external data sources, for scripts/schedule_health.py.
+#
+# An entry keeps a failing live suite from turning "Schedule health" red while
+# its source is down or closed to GitHub's runners. The suite stays in the
+# report. Nothing else is excused: a missing, late, cancelled, timed-out or
+# disabled workflow is still an alert.
+#
+# The price: a NEW defect in the same workflow is not red either until the
+# entry ends. That is why an entry lasts 14 days at most (`until` included).
+# To extend one, look at the latest run again, then set `reviewed` and `until`.
+# Do not list a failure whose cause is unknown.
+#
+# Rules and format: docs/probes/schedule-health.md
+
+[[outage]]
+repo = "malkreide/parlament-mcp"
+workflow = "live-test.yml"
+reason = "ws.parlament.ch is closed; its notice says it returns in 2027"
+issue = "https://github.com/malkreide/parlament-mcp/issues/86"
+reviewed = 2026-12-31
+until = 2027-01-14
+
+[[outage]]
+repo = "malkreide/swiss-cultural-heritage-mcp"
+workflow = "nightly-live.yml"
+reason = "api.memobase.ch does not answer from any of 12 measured locations"
+issue = "https://github.com/malkreide/swiss-cultural-heritage-mcp/issues/123"
+reviewed = 2026-12-31
+until = 2027-01-14
+
+[[outage]]
+repo = "malkreide/swisstopo-mcp"
+workflow = "live-test.yml"
+reason = "geodienste.ch answers 403 outside Switzerland, Germany and Austria"
+issue = "https://github.com/malkreide/swisstopo-mcp/issues/118"
+reviewed = 2026-12-31
+until = 2027-01-14
+
+[[outage]]
+repo = "malkreide/zh-education-mcp"
+workflow = "live-tests.yml"
+reason = "www.bista.zh.ch does not answer from any of 12 measured locations"
+issue = "https://github.com/malkreide/zh-education-mcp/issues/104"
+reviewed = 2026-12-31
+until = 2027-01-14
+
+[[outage]]
+repo = "malkreide/zurich-opendata-mcp"
+workflow = "live-tests.yml"
+reason = "Geoportal WFS and Paris API answer only from Switzerland"
+issue = "https://github.com/malkreide/zurich-opendata-mcp/issues/151"
+reviewed = 2026-12-31
+until = 2027-01-14

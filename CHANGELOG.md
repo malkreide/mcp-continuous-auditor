@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — known source outages in Schedule health, for 14 days at most
+
+The daily job had been red because several data sources are down or refuse
+GitHub's runners. A new failure did not stand out among those.
+
+* **`known-outages.toml`** lists such suites with reason, issue and end date.
+  They stay in the report as `KNOWN OUTAGE` but do not turn the job red. The
+  first five entries end on 2027-01-14.
+* **Only a plain `failure` is excused.** A missing, late, cancelled, timed-out
+  or disabled workflow is still an alert.
+* **After the end date the alert returns by itself.** A faulty list, or an entry
+  that names no inspected workflow, exits 2.
+* **Limit:** a new defect in a listed suite is not red until its entry ends.
+
 ### Fixed — the improve loop (Phase 6) could neither start nor judge against the real target
 
 The first dry run against `zurich-opendata-mcp` on 2026-12-26 stopped at the
