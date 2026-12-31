@@ -45,7 +45,10 @@ def plan(
     recent = get(url + "/runs?per_page=10")["workflow_runs"]
     if any(
         x["status"] != "completed"
-        or health.age(x["created_at"], now) < check["max_age_hours"]
+        # A rerun keeps created_at; run_started_at is the latest attempt's start.
+        # Not updated_at: GitHub moves that months later, without a new attempt.
+        or health.age(x.get("run_started_at") or x["created_at"], now)
+        < check["max_age_hours"]
         for x in recent
     ):
         raise ValueError("recent or unfinished run")

@@ -93,6 +93,22 @@ for (const [label, overrides] of Object.entries({
   });
 }
 
+test('canonical casing in the release URL is the same repository', async () => {
+  const {io, release} = fixture();
+  const link = 'https://github.com/Example/One/releases/tag/v1.1.0';
+  release.html_url = link;
+  const result = await sync(io, cfg, true);
+  assert.equal(result.ok, true);
+  assert.equal(result.changes[0].link, link);
+});
+
+test('the release tag itself stays case-sensitive', async () => {
+  const {io, release, writes} = fixture();
+  release.html_url = release.html_url.replace('/v1.1.0', '/V1.1.0');
+  assert.equal((await sync(io, cfg, true)).ok, false);
+  assert.deepEqual(writes, []);
+});
+
 test('404 is not evidence of no release; never clears an existing tag', async () => {
   const {io, row, writes} = fixture();
   io.github = async () => error(404);

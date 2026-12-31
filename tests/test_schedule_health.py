@@ -193,11 +193,15 @@ class Health(unittest.TestCase):
             if url.endswith("test.yml") and "/actions/" in url:
                 return {"state": state, "path": ".github/workflows/test.yml"}
             if "/runs?" in url:
-                return {"workflow_runs": [run(hours)]}
+                row = run(hours)
+                if rerun is not None:
+                    row["run_started_at"] = run(rerun)["created_at"]
+                return {"workflow_runs": [row]}
             return self.fetch(url)
 
         state = "disabled_manually"
         hours = 40
+        rerun: int | None = None
         with self.assertRaises(ValueError):
             recovery.plan(REPO, "test.yml", "enable", fetch, NOW)
         state = "disabled_inactivity"
@@ -205,6 +209,14 @@ class Health(unittest.TestCase):
             recovery.plan(REPO, "test.yml", "enable", fetch, NOW)[0], "PUT"
         )
         state = "active"
+        self.assertEqual(
+            recovery.plan(REPO, "test.yml", "dispatch", fetch, NOW)[0], "POST"
+        )
+        # A rerun keeps created_at and moves run_started_at (Codex, PR #138).
+        rerun = 1
+        with self.assertRaisesRegex(ValueError, "recent or unfinished run"):
+            recovery.plan(REPO, "test.yml", "dispatch", fetch, NOW)
+        rerun = 40
         self.assertEqual(
             recovery.plan(REPO, "test.yml", "dispatch", fetch, NOW)[0], "POST"
         )

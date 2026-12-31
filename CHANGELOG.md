@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — four findings from Codex reviews that were merged unanswered
+
+* **`schedule_recovery.py` could dispatch a workflow that had just been rerun.**
+  The guard read `created_at`, which a rerun keeps. It now reads
+  `run_started_at`, the start of the latest attempt (PR #138).
+* **`notion-cockpit.js` rejected releases of repositories with uppercase
+  letters.** The repository part of the release URL is compared without regard
+  to case; the tag stays exact (PR #139).
+* **`notion-licenses.js` missed a new release next to an old tag such as
+  `v1.8`.** Tags that are no triple are skipped. If the newest release carries
+  one, the run still reports a GitHub failure (PR #140).
+* **`notion-licenses.js` accepts scoped npm packages** such as `@vendor/server`
+  (PR #140).
+
 ### Added — known source outages in Schedule health, for 14 days at most
 
 The daily job had been red because several data sources are down or refuse
