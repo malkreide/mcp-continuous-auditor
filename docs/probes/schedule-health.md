@@ -22,7 +22,7 @@ on an independent timer to detect a missed auditor run. Alert on absent
 reports after 36 hours. Avoid overlapping invocations. No write token belongs
 in the audit environment.
 
-* Exit 0 means no workflow alerts. Review 45/53 day push-age warnings in
+* Exit 0 means no workflow alerts beyond [known outages](#known-outages). Review 45/53 day push-age warnings in
   the summary. These are heuristics, not GitHub disablement deadlines.
 * Exit 1 means at least one workflow needs attention. Review the last
   completed run URL and check for a second consecutive failure. A newly
@@ -45,6 +45,39 @@ ten-minute limit follows what GitHub delivers, not what the cron asks for:
 2026-12-28, so the earlier limit of 2 hours was always exceeded. Multiple
 or unknown schedules require review. The JSON includes per-workflow status, latest
 start, latest completed result and URL. Protect the report as inventory.
+
+## Known outages
+
+A live suite can be red because its source is down, or because the source
+refuses the American addresses of GitHub's runners. Nobody can repair that
+here, and a job that is always red hides the next real failure. Such a suite
+can be listed in [`known-outages.toml`](../../known-outages.toml), which the
+daily job passes with `--known-outages`. Without the option nothing is excused.
+
+```toml
+[[outage]]
+repo = "OWNER/REPO"
+workflow = "live-tests.yml"
+reason = "source.example.org does not answer from any measured location"
+issue = "https://github.com/OWNER/REPO/issues/1"
+reviewed = 2026-12-31
+until = 2027-01-14
+```
+
+* The suite stays in the summary as `KNOWN OUTAGE until …`, with reason and
+  issue, and in the JSON under `known`. It no longer counts as an alert.
+* Only `last_not_successful` and `repeated_failure` after a plain `failure`
+  are excused. A missing, late, cancelled, timed-out or disabled workflow is
+  still an alert.
+* `until` is the last day it applies, at most 14 days after `reviewed`. The day
+  after, the alert returns by itself. To extend it, read the latest run again
+  and set both dates in a reviewed pull request.
+* When the suite passes again, the summary asks for the entry to be removed.
+* A faulty list, or an entry that names no inspected workflow, exits 2.
+
+The limit of this list: the sweep sees the result of a workflow, not of its
+tests. A new defect in a listed suite is not red until the entry ends. Read the
+run before extending, and never list a failure whose cause is unknown.
 
 ## Optional expectation in each target
 

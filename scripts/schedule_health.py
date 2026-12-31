@@ -8,9 +8,10 @@ import json
 import os
 import re
 import sys
+import tomllib
 import urllib.parse
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,10 @@ BAD = {
     "cancelled",
     "stale",
 }
+# What a source outage can cause. Every other alert is about the workflow itself.
+OUTAGE_ALERTS = {"last_not_successful", "repeated_failure"}
+OUTAGE_MAX_DAYS = 14
+OUTAGE_FIELDS = {"repo", "workflow", "reason", "issue", "reviewed", "until"}
 
 
 def age(stamp: str, now: datetime) -> float:
@@ -99,6 +104,94 @@ def budget(cron: str) -> int:
 def validate_repo(repo: str) -> None:
     if not re.fullmatch(r"[\w-]+/[\w.-]+", repo) or repo.split("/")[1] in {".", ".."}:
         raise ValueError("invalid repository")
+
+
+def read_outages(path: Path, today: date) -> list[Row]:
+    """Outages somebody has looked at. A faulty list is an error, never ignored."""
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    entries = data.get("outage", [])
+    if set(data) - {"outage"} or not isinstance(entries, list):
+        raise ValueError("known outages: only [[outage]] entries are allowed")
+    seen: set[tuple[str, str]] = set()
+    for item in entries:
+        if not isinstance(item, dict) or set(item) != OUTAGE_FIELDS:
+            raise ValueError(f"known outages: need exactly {sorted(OUTAGE_FIELDS)}")
+        texts = [item[k] for k in ("repo", "workflow", "reason", "issue")]
+        if not all(isinstance(x, str) and x.strip() for x in texts):
+            raise ValueError("known outages: empty or non-text field")
+        validate_repo(item["repo"])
+        key = (item["repo"], item["workflow"])
+        where = f"known outages: {' '.join(key)}: "
+        if key in seen:
+            raise ValueError(where + "listed twice")
+        seen.add(key)
+        prefix = re.escape(f"https://github.com/{item['repo']}/issues/")
+        if not re.fullmatch(prefix + r"\d+", item["issue"]):
+            raise ValueError(where + "issue must be one of the same repository")
+        reviewed, until = item["reviewed"], item["until"]
+        # A TOML date-time is a `datetime`, which is also a `date`.
+        if type(reviewed) is not date or type(until) is not date:
+            raise ValueError(where + "reviewed and until must be dates")
+        if reviewed > today:
+            raise ValueError(where + "reviewed lies in the future")
+        if not 0 <= (until - reviewed).days <= OUTAGE_MAX_DAYS:
+            raise ValueError(where + f"until exceeds {OUTAGE_MAX_DAYS} days")
+    return entries
+
+
+def apply_outages(report: Row, outages: list[Row], today: date) -> None:
+    """Move what a known outage explains from `alerts` to `known`.
+
+    Only a plain `failure` is explained: the suite ran and its tests were red.
+    An entry past `until` explains nothing, so the alert comes back by itself.
+    An entry that names no inspected workflow makes the sweep incomplete.
+    """
+    checks = {
+        (row["repo"], name): check
+        for row in report["repositories"]
+        for name, check in row.get("checks", {}).items()
+    }
+    unmatched = []
+    for item in outages:
+        check = checks.get((item["repo"], item["workflow"]))
+        if check is None:
+            unmatched.append(f"{item['repo']} {item['workflow']}")
+            continue
+        expired = today > item["until"]
+        explained = (
+            [x for x in check["alerts"] if x in OUTAGE_ALERTS]
+            if check["last_result"] == "failure" and not expired
+            else []
+        )
+        check["alerts"] = [x for x in check["alerts"] if x not in explained]
+        check["known"] = explained
+        check["outage"] = {
+            "reason": item["reason"],
+            "issue": item["issue"],
+            "until": item["until"].isoformat(),
+            "expired": expired,
+        }
+    report["unmatched_outages"] = unmatched
+    report["incomplete"] = report["incomplete"] or bool(unmatched)
+    report["findings"] = sum(bool(x["alerts"]) for x in checks.values())
+    report["known"] = sum(bool(x.get("known")) for x in checks.values())
+
+
+def outage_line(check: Row) -> str | None:
+    """What the report says about a listed workflow, red or not."""
+    outage = check.get("outage")
+    if outage is None:
+        return None
+    if check["known"]:
+        return (
+            f"KNOWN OUTAGE until {outage['until']}: {', '.join(check['known'])}; "
+            f"{outage['reason']} {outage['issue']}"
+        )
+    if check["last_result"] == "success":
+        return f"successful again, remove its entry from the known outages {outage['issue']}"
+    if outage["expired"]:
+        return f"known outage expired on {outage['until']}, review {outage['issue']}"
+    return None
 
 
 def inspect_repo(
@@ -223,21 +316,31 @@ def main() -> int:
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--include", action="append", default=[])
     parser.add_argument("--json-out", type=Path, required=True)
+    parser.add_argument("--known-outages", type=Path)
     args = parser.parse_args()
     total, targets, omissions = pr_health.read_manifest(args.manifest)
     token = os.environ.get("GITHUB_TOKEN")
     if not token or not targets or total != len(targets) + len(omissions):
         parser.error("missing token or incomplete manifest")
+    now = datetime.now(UTC)
+    # Read before the sweep: a faulty list should not cost a full run first.
+    outages = []
+    if args.known_outages:
+        try:
+            outages = read_outages(args.known_outages, now.date())
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
     report = sweep(
         [r for r, _ in targets] + args.include,
         lambda url: pr_health._get(url, token),
-        datetime.now(UTC),
+        now,
         running_workflow(os.environ.get("GITHUB_WORKFLOW_REF")),
     )
+    apply_outages(report, outages, now.date())
     report.update(manifest_total=total, omitted=omissions)
     args.json_out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     lines = [
-        f"Scheduled workflows: {report['workflows']}, alerts: {report['findings']}, incomplete: {report['incomplete']}"
+        f"Scheduled workflows: {report['workflows']}, alerts: {report['findings']}, known outages: {report['known']}, incomplete: {report['incomplete']}"
     ]
     for row in report["repositories"]:
         repo = row["repo"]
@@ -250,6 +353,11 @@ def main() -> int:
                 lines.append(
                     f"{repo} {name} {', '.join(check['alerts'])} {check['url']}"
                 )
+            note = outage_line(check)
+            if note:
+                lines.append(f"{repo} {name} {note}")
+    for name in report["unmatched_outages"]:
+        lines.append(f"{name} KNOWN OUTAGE names no inspected workflow")
     print("\n".join(lines))
     if report["incomplete"] or not report["workflows"]:
         return 2
